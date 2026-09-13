@@ -5,8 +5,9 @@
 ContextBridge gives your AI agents a shared, versioned memory of your project, so you can switch
 between AI tools without starting over.
 
-**Status:** under active development. Phase 2 of 20 (repository and toolchain). The full README
-arrives in Phase 20; the architecture is in [docs/PLAN.md](docs/PLAN.md).
+**Status:** under active development. Phases 1–4 of 20 are done (architecture, toolchain, secure
+backend, database). The full README arrives in Phase 20; the architecture is in
+[docs/PLAN.md](docs/PLAN.md).
 
 ## Developer quickstart (macOS)
 
@@ -17,9 +18,13 @@ make setup      # .env with a random DB password, Python venv, web deps, git hoo
 make check      # lint, types, architecture contracts, tests, web build, secret scan
 make db-up      # local PostgreSQL 16 on 127.0.0.1:5433 (waits until healthy)
 make serve      # API on http://127.0.0.1:8787; prints a one-time sign-in link
+make login-link # a new sign-in link, while the server keeps running
 make dev-web    # web app on http://localhost:5173
 make help       # every command
 ```
+
+Local data (the SQLite database and the signing secret) lives in `~/.contextbridge`, created with
+private permissions. To use the Docker Postgres instead, set `CB_DATABASE_URL` in `.env`.
 
 ## Repository layout
 

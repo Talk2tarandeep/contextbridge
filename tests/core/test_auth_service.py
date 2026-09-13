@@ -11,9 +11,10 @@ from pydantic import ValidationError
 from contextbridge_core.domain.authz import Action
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.infra.security import load_or_create_secret
-from contextbridge_core.local import LocalContextBridge
+from contextbridge_core.local import LocalContextBridge, migrate_database
 from contextbridge_core.schema.auth import Actor, RequestContext
 from contextbridge_core.settings import CoreSettings
+from tests.db import factories
 from tests.helpers import ManualClock
 
 PASSWORD = "correct horse battery staple"
@@ -23,15 +24,12 @@ def ctx(ip: str = "127.0.0.1") -> RequestContext:
     return RequestContext(request_id="req_test", client_ip=ip)
 
 
-@pytest.fixture
-def clock() -> ManualClock:
-    return ManualClock()
-
-
-@pytest.fixture
-def bridge(tmp_path: Path, clock: ManualClock) -> LocalContextBridge:
-    settings = CoreSettings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
-    return LocalContextBridge(settings, clock=clock)
+def new_projects(bridge: LocalContextBridge, count: int) -> list[str]:
+    """Projects owned by the local owner (creating projects through the port arrives in Phase 5)."""
+    owner = bridge.ensure_local_owner()
+    rows = [factories.project(owner.id) for _ in range(count)]
+    factories.insert(bridge.database, *rows)
+    return [row.id for row in rows]
 
 
 def code_of(error: pytest.ExceptionInfo[ContextBridgeError]) -> ErrorCode:
@@ -168,7 +166,7 @@ def test_weak_passwords_are_rejected(bridge: LocalContextBridge) -> None:
 
 def test_authorize_hides_projects_and_enforces_roles(bridge: LocalContextBridge) -> None:
     owner = bridge.ensure_local_owner()
-    project, other = "prj_01JA0000000000000000000001", "prj_01JA0000000000000000000002"
+    project, other = new_projects(bridge, 2)
     bridge.memberships.set_role(project, owner.id, "viewer")
     viewer = Actor(kind="user", user_id=owner.id)
 
@@ -203,12 +201,21 @@ def test_cloud_mode_requires_a_strong_secret(tmp_path: Path) -> None:
         CoreSettings(_env_file=None, jwt_secret="too-short", data_dir=tmp_path)  # type: ignore[call-arg]
 
 
-def test_cloud_mode_disables_local_sign_in(tmp_path: Path) -> None:
+def test_cloud_mode_disables_local_sign_in(tmp_path: Path, database_url: str) -> None:
     settings = CoreSettings(  # type: ignore[call-arg]
-        _env_file=None, mode="cloud", jwt_secret="s" * 32, data_dir=tmp_path
+        _env_file=None,
+        mode="cloud",
+        jwt_secret="s" * 32,
+        data_dir=tmp_path,
+        database_url=database_url,
     )
-    with pytest.raises(ContextBridgeError) as error:
-        LocalContextBridge(settings).issue_login_link()
+    migrate_database(settings)  # cloud mode never migrates on its own
+    cloud = LocalContextBridge(settings)
+    try:
+        with pytest.raises(ContextBridgeError) as error:
+            cloud.issue_login_link()
+    finally:
+        cloud.close()
     assert code_of(error) is ErrorCode.PERMISSION_DENIED
 
 

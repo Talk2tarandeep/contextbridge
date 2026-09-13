@@ -18,3 +18,4 @@ An ADR records one significant decision: its context, the choice made, and the c
 | [012](012-security-baseline-every-phase.md) | Security baseline from Phase 3; security criteria in every phase | Accepted |
 | [013](013-strict-schema-sanitizing-boundary.md) | Strict schema models; sanitizing happens at the ingestion boundary | Accepted |
 | [014](014-llm-provider-defaults.md) | LLM provider defaults: no sampling params, schema-constrained output | Accepted |
+| [015](015-phase4-database-reconciliations.md) | Phase 4 database reconciliations: column widths, extra checks, migrations in the core | Accepted |

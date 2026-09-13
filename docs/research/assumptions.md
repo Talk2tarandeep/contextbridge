@@ -24,7 +24,7 @@ Every item below was verified against a primary source **or** by running code (a
 | A12 | Vendor prompting guidance supports the §12.5 layouts | ✅ | Anthropic: "Use XML tags to structure your prompts". OpenAI: Markdown headings recommended, and XML "also perform[s] well". Google (Gemini): "XML-style tags … or Markdown headings are effective", used consistently | Renderers as planned; no performance claims (ADR-008) |
 | A13 | Which agents automatically load which instruction files | ✅ ✏️ | See [landscape.md §C2](landscape.md#c2-repository-instruction-files). Notably, **Claude Code reads `CLAUDE.md`, not `AGENTS.md`** | Roadmap item only |
 | A14 | Competitor claims C1–C6 | ✅ ✏️ | [landscape.md](landscape.md): 3 corrections (Claude project-scoped memory, Gemini cross-platform memory import, Zep temporal provenance) and 1 removal (C5 specifics) | §3 differentiation wording replaced |
-| A15 | Partial indexes and composite FKs work on SQLite and Postgres | ◐ | **SQLite ✅ spike:** a partial unique index `(project_id, key) WHERE status='active'` allowed superseded + active rows, and a second active row was rejected (`UNIQUE constraint failed`). A composite FK `(project_id, related_task_id) → tasks(project_id, id)` rejected a cross-project reference (`FOREIGN KEY constraint failed`, with `PRAGMA foreign_keys=ON`). **Postgres:** verified in P4 with Docker | SQLite needs `PRAGMA foreign_keys=ON` on every connection. Added to the P4 checklist |
+| A15 | Partial indexes and composite FKs work on SQLite and Postgres | ✅ | **SQLite ✅ spike (P1):** a partial unique index `(project_id, key) WHERE status='active'` allowed superseded + active rows, and a second active row was rejected (`UNIQUE constraint failed`). A composite FK `(project_id, related_task_id) → tasks(project_id, id)` rejected a cross-project reference (`FOREIGN KEY constraint failed`, with `PRAGMA foreign_keys=ON`). **PostgreSQL 16 ✅ (P4):** the Alembic baseline creates the same rules, and `tests/db/test_constraints.py` passes on both databases in CI (second active decision per key, cross-project references, one owner, one local owner, one open conflict per fingerprint) | SQLite needs `PRAGMA foreign_keys=ON` on every connection: set in `infra/db/engine.py` and tested. See ADR-015 |
 | A16 | Current Anthropic and OpenAI model IDs and structured-output features | ◐ ✏️ | **Anthropic ✅** (Claude API reference skill; model table cached 2026-06-24): Python SDK `anthropic`; default model `claude-opus-5`; structured outputs via `output_config: {format: …}` or `client.messages.parse()`; **sampling parameters (`temperature`/`top_p`/`top_k`) are removed on current models and return a 400**; handle `stop_reason: "refusal"`, and server-side refusal fallbacks are recommended for Opus 5. **OpenAI-compatible:** verified in P6 | "temperature 0" removed from the plan (ADR-014) |
 | A17 | Homebrew `python@3.12` installs cleanly on macOS 26 | ✅ | `/opt/homebrew/bin/python3.12` → Python 3.12.14 | — |
 | A18 | The §9.4 similarity thresholds give sensible results | ⏳ | Needs ≥ 50 labelled candidate pairs, which only exist once extraction fixtures exist. Calibrated in P11, with golden tests | Not a Phase 1 blocker |
@@ -46,7 +46,7 @@ Every item below was verified against a primary source **or** by running code (a
 
 ## Summary
 
-- **14 of 18 fully resolved** (✅ or ✏️).
-- **3 partly resolved**, each with an owner phase: A7 (Claude Desktop, and Claude Code resources/prompts, in P13), A15 (Postgres in P4), A16 (OpenAI-compatible in P6).
+- **15 of 18 fully resolved** (✅ or ✏️). A15 was closed in Phase 4.
+- **2 partly resolved**, each with an owner phase: A7 (Claude Desktop, and Claude Code resources/prompts, in P13), A16 (OpenAI-compatible in P6).
 - **1 deferred by design:** A18 (P11).
-- **Corrections carried into the plan:** PLAN §25 and ADRs 007, 009, 013, 014.
+- **Corrections carried into the plan:** PLAN §25 and ADRs 007, 009, 013, 014; PLAN §26 and ADR-015 (Phase 4).

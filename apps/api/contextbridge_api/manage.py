@@ -1,10 +1,12 @@
 """Server management commands.
 
-    python -m contextbridge_api.manage serve [--port 8787]
+    python -m contextbridge_api.manage serve [--port 8787]   run the API and print a sign-in link
+    python -m contextbridge_api.manage login-link            print a new one-time sign-in link
+    python -m contextbridge_api.manage migrate               upgrade the database schema
 
-In local mode `serve` creates the local owner (first run) and prints a one-time sign-in link.
-The link is printed to the terminal only, never logged. Phase 4 moves the stores to the
-database; until then a new link requires restarting the server.
+In local mode `serve` creates the SQLite database and the local owner on first run and prints a
+one-time sign-in link. Links are stored in the database, so `login-link` works from another
+terminal while the server keeps running. Links are printed to the terminal only, never logged.
 """
 
 import argparse
@@ -16,11 +18,13 @@ import uvicorn
 
 from contextbridge_api.main import create_app
 from contextbridge_api.settings import ApiSettings
-from contextbridge_core.local import LocalContextBridge
+from contextbridge_core.errors import ContextBridgeError
+from contextbridge_core.local import LocalContextBridge, migrate_database
 from contextbridge_core.observability import configure_logging
 from contextbridge_core.settings import CoreSettings
 
 LOOPBACK_NAMES = frozenset({"localhost"})
+RUNNING = "ContextBridge is running (local mode)."
 
 
 def is_loopback(host: str) -> bool:
@@ -45,11 +49,11 @@ def sign_in_url(public_url: str, code: str) -> str:
     return f"{public_url}/api/v1/auth/local/callback?code={code}"
 
 
-def banner(url: str, expires_at: datetime) -> str:
+def banner(url: str, expires_at: datetime, *, title: str = RUNNING) -> str:
     return "\n".join(
         [
             "",
-            "  ContextBridge is running (local mode).",
+            f"  {title}",
             "",
             "  Open this one-time sign-in link in your browser:",
             f"    {url}",
@@ -67,19 +71,45 @@ def serve(port_override: int | None) -> int:
     configure_logging(level=core.log_level, fmt=core.log_format)
 
     bridge = LocalContextBridge(core)
-    app = create_app(core_settings=core, api_settings=api, port=bridge)
-    if core.mode == "local":
-        link = bridge.issue_login_link()
-        print(banner(sign_in_url(api.public_url or "", link.code), link.expires_at), flush=True)
+    try:
+        app = create_app(core_settings=core, api_settings=api, port=bridge)
+        if core.mode == "local":
+            link = bridge.issue_login_link()
+            print(banner(sign_in_url(api.public_url or "", link.code), link.expires_at), flush=True)
+        uvicorn.run(
+            app,
+            host=api.host,
+            port=api.port,
+            access_log=False,  # uvicorn logs full URLs including one-time codes; we log paths only
+            log_config=None,  # keep our redacting logging configuration
+            server_header=False,
+        )
+    finally:
+        bridge.close()
+    return 0
 
-    uvicorn.run(
-        app,
-        host=api.host,
-        port=api.port,
-        access_log=False,  # uvicorn logs full URLs including one-time codes; we log paths only
-        log_config=None,  # keep our redacting logging configuration
-        server_header=False,
-    )
+
+def login_link() -> int:
+    core = CoreSettings()
+    if core.mode != "local":
+        print("Sign-in links exist only in local mode.", file=sys.stderr)
+        return 4
+    configure_logging(level="WARNING", fmt=core.log_format)
+    api = ApiSettings()
+    bridge = LocalContextBridge(core)
+    try:
+        link = bridge.issue_login_link()
+    finally:
+        bridge.close()
+    url = sign_in_url(api.public_url or "", link.code)
+    print(banner(url, link.expires_at, title="New sign-in link for ContextBridge."), flush=True)
+    return 0
+
+
+def migrate() -> int:
+    core = CoreSettings()
+    configure_logging(level="WARNING", fmt=core.log_format)
+    print(migrate_database(core), flush=True)
     return 0
 
 
@@ -88,9 +118,19 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     serve_parser = commands.add_parser("serve", help="run the API and print a sign-in link")
     serve_parser.add_argument("--port", type=int, default=None)
+    commands.add_parser("login-link", help="print a new one-time sign-in link (local mode)")
+    commands.add_parser("migrate", help="upgrade the database schema to the newest version")
     args = parser.parse_args(argv)
-    if args.command == "serve":
-        return serve(args.port)
+    try:
+        if args.command == "serve":
+            return serve(args.port)
+        if args.command == "login-link":
+            return login_link()
+        if args.command == "migrate":
+            return migrate()
+    except ContextBridgeError as error:
+        print(f"Error: {error.message}", file=sys.stderr)
+        return error.spec.cli_exit
     return 1
 
 

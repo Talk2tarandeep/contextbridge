@@ -111,7 +111,15 @@ class AuthService:
             created_at=now,
             updated_at=now,
         )
-        self._users.add(owner)
+        try:
+            self._users.add(owner)
+        except ValueError:
+            # Another process (the CLI or MCP server) created the owner first. The database
+            # allows only one, so use that one.
+            winner = self._users.get_local_owner()
+            if winner is None:
+                raise
+            return to_user_info(winner)
         log.info("auth.local_owner_created", user_id=owner.id)
         return to_user_info(owner)
 

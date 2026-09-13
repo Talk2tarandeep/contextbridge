@@ -12,7 +12,8 @@ GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env setup-python setup-web hooks check lint format typecheck imports test \
-	test-postgres web-check secrets audit lock db-up db-down db-status serve dev-web schemas clean
+	test-postgres web-check secrets audit lock db-up db-down db-status serve login-link migrate \
+	dev-web schemas clean
 
 help: ## List available commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -91,6 +92,12 @@ db-status: ## Show the database container status
 
 serve: ## Start the local API on 127.0.0.1:8787 and print a one-time sign-in link
 	$(BIN)/python -m contextbridge_api.manage serve
+
+login-link: ## Print a new one-time sign-in link (works while `make serve` is running)
+	$(BIN)/python -m contextbridge_api.manage login-link
+
+migrate: ## Upgrade the database schema (local SQLite, or CB_DATABASE_URL)
+	$(BIN)/python -m contextbridge_api.manage migrate
 
 dev-web: ## Start the web dev server
 	cd $(WEB) && npm run dev

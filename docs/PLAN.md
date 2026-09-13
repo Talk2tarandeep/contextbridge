@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | **Locked: v2 + §25 Phase 1 amendments (2026-09-11). Phase 1 complete.** |
+| Status | **Locked: v2 + §25 Phase 1 amendments (2026-09-11) + §26 Phase 4 amendments (2026-09-13). Phases 1–4 complete.** |
 | Supersedes | [archive/PLAN-v1.md](archive/PLAN-v1.md) |
 | Rule | Anything marked **[VERIFY-P1]** is an unverified assumption. It must be checked in Phase 1 and must not appear in final docs until verified (§22). |
 
@@ -2627,4 +2627,19 @@ Phase 1 checked every assumption ([research/assumptions.md](research/assumptions
 
 **Lock status:** architecture v2 plus §25 is **locked** as of Phase 1 completion. Later changes need a new ADR.
 
-**Next step:** Phase 2, repository and toolchain.
+---
+
+## 26. Phase 4 Amendments (2026-09-13)
+
+Phase 4 built §6 as real tables and ran every constraint on both SQLite and PostgreSQL. That found places where §6 disagreed with §7 or with itself. The changes below are binding and recorded in [ADR-015](adr/015-phase4-database-reconciliations.md). **Where this section conflicts with §6 or §23, this section wins.**
+
+| # | Change | Replaces |
+|---|---|---|
+| AM14 | Wider columns: `source_kind` VARCHAR(20) (`conflict_resolution` is 19 characters), `token_method` VARCHAR(24) (`anthropic_count_tokens`, AM12), Git SHAs VARCHAR(64) (SHA-256 repositories), `audit_logs.request_id` VARCHAR(40). A test checks that every allowed value fits its column | §6.3, §6.5, §6.7 widths |
+| AM15 | Item tables accept `source_kind = conflict_resolution`, as the schema's `Provenance` does. This is needed for I1 | §6.3 `source_kind` list |
+| AM16 | Extra CHECK constraints that mirror schema rules: a task has `blocked_reason` exactly when blocked; the archived pair; lowercase email; the version parent number; raw text only when retained; conflict `resolved_at` | (additions) |
+| AM17 | `proposals.applied_version_id` is also a deferred (`use_alter`) key, because versions ↔ proposals is a cycle. Composite session, task and decision keys are NO ACTION, so a referenced session cannot be deleted (SET NULL would also null `project_id`) | §6.5, §6.6 |
+| AM18 | Migrations live in the core (`contextbridge_core/infra/db/migrations`, with `alembic.ini` at the root), because the CLI and MCP server open the same database. Local mode migrates itself at start-up. Cloud mode refuses to start on an old schema (`DATABASE_NOT_READY`) until `manage migrate` runs | §23 `apps/api/alembic` |
+| AM19 | `conflicts.entity_type` gets its CHECK constraint in Phase 11, when its values are defined | §6.6 |
+
+**Next step:** Phase 5, context engine (ops, commit, versions) and editing API.

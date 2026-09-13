@@ -1,16 +1,13 @@
 """LocalContextBridge: the in-process implementation of ContextBridgePort (composition root).
 
-It wires settings, clock, stores and services together. Adapters construct it once and call
-only the port methods.
+It wires settings, clock, database, stores and services together. Adapters construct it once,
+call only the port methods, and call ``close()`` when they are done.
 """
 
 from contextbridge_core import __version__
 from contextbridge_core.infra.clock import SystemClock
-from contextbridge_core.infra.memory import (
-    InMemoryLoginLinkStore,
-    InMemoryMembershipStore,
-    InMemoryUserStore,
-)
+from contextbridge_core.infra.db.engine import Database
+from contextbridge_core.infra.db.stores import SqlLoginLinkStore, SqlMembershipStore, SqlUserStore
 from contextbridge_core.infra.ratelimit import InMemoryRateLimiter
 from contextbridge_core.infra.security import load_or_create_secret
 from contextbridge_core.schema.auth import (
@@ -35,13 +32,21 @@ class LocalContextBridge:
             secret = settings.jwt_secret.get_secret_value().encode("utf-8")
         else:
             secret = load_or_create_secret(settings.data_dir)
-        self.memberships = InMemoryMembershipStore()
+        self.database = Database.from_settings(settings)
+        try:
+            # Local mode migrates itself; cloud mode refuses to start on an outdated schema.
+            self.database.ensure_schema(auto_upgrade=settings.mode == "local")
+        except BaseException:
+            self.database.close()
+            raise
+        self.memberships = SqlMembershipStore(self.database, self.clock.now)
         self._auth = AuthService(
             settings=settings,
             secret=secret,
-            users=InMemoryUserStore(),
-            links=InMemoryLoginLinkStore(),
+            users=SqlUserStore(self.database),
+            links=SqlLoginLinkStore(self.database),
             memberships=self.memberships,
+            # Per process. Enough for one local user; a shared limiter arrives with cloud mode.
             limiter=InMemoryRateLimiter(self.clock),
             clock=self.clock,
         )
@@ -49,6 +54,10 @@ class LocalContextBridge:
     @property
     def auth(self) -> AuthService:
         return self._auth
+
+    def close(self) -> None:
+        """Release database connections."""
+        self.database.close()
 
     def health(self) -> HealthStatus:
         return HealthStatus(
@@ -75,3 +84,13 @@ class LocalContextBridge:
 
     def get_me(self, actor: Actor) -> UserInfo:
         return self._auth.get_user(actor)
+
+
+def migrate_database(settings: CoreSettings) -> str:
+    """Upgrade the configured database to the newest schema. Returns a line safe to print."""
+    database = Database.from_settings(settings)
+    try:
+        database.upgrade()
+        return f"{database.describe()} is at schema revision {database.current_revision()}."
+    finally:
+        database.close()

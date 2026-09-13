@@ -1,0 +1,292 @@
+"""Repositories: the only code that queries the database (PLAN §6, §15.9).
+
+A repository is bound to one ``Session`` (one transaction), so a service can combine several
+repositories in a single unit of work.
+
+Project isolation rule: every method of a project-scoped repository takes ``project_id`` as its
+first argument and filters on it, so a by-id lookup is always ``WHERE project_id = ? AND id = ?``
+and an id from another project finds nothing (no IDOR). ``test_repositories.py`` inspects the
+signatures. Only ``UserRepository`` and ``LoginLinkRepository`` are global: users and sign-in links
+belong to a person, not to a project.
+"""
+
+from dataclasses import fields
+from datetime import datetime
+from typing import Any, cast
+
+from sqlalchemy import CursorResult, delete, select, update
+from sqlalchemy.orm import Session
+
+from contextbridge_core.domain.auth import LoginLinkRecord, UserRecord
+from contextbridge_core.infra.db.models import (
+    AgentSession,
+    AuditLog,
+    Bug,
+    ContextHead,
+    ContextNote,
+    ContextVersion,
+    Decision,
+    FailedAttempt,
+    ItemColumns,
+    LoginLink,
+    Project,
+    ProjectFile,
+    ProjectMember,
+    ProjectRow,
+    Task,
+    TechStackItem,
+    User,
+)
+from contextbridge_core.schema.auth import Role
+
+
+def _check_owner(project_id: str, row_project_id: str | None) -> None:
+    if row_project_id != project_id:
+        raise ValueError("the row belongs to a different project than the one given")
+
+
+# ============================================================================ global
+
+
+_USER_FIELDS = tuple(field.name for field in fields(UserRecord))
+
+
+class UserRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, user: UserRecord) -> None:
+        self._session.add(User(**{name: getattr(user, name) for name in _USER_FIELDS}))
+        self._session.flush()  # surface unique-constraint violations here, not at commit
+
+    def save(self, user: UserRecord) -> None:
+        row = self._session.get(User, user.id)
+        if row is None:
+            raise LookupError(f"user {user.id} does not exist")
+        for name in _USER_FIELDS:
+            setattr(row, name, getattr(user, name))
+
+    def get(self, user_id: str) -> UserRecord | None:
+        row = self._session.get(User, user_id)
+        return _user_record(row) if row is not None else None
+
+    def get_by_email(self, email: str) -> UserRecord | None:
+        row = self._session.scalars(select(User).where(User.email == email)).one_or_none()
+        return _user_record(row) if row is not None else None
+
+    def get_local_owner(self) -> UserRecord | None:
+        stmt = select(User).where(User.is_local_owner.is_(True))
+        row = self._session.scalars(stmt).one_or_none()
+        return _user_record(row) if row is not None else None
+
+
+def _user_record(row: User) -> UserRecord:
+    return UserRecord(**{name: getattr(row, name) for name in _USER_FIELDS})
+
+
+class LoginLinkRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, link: LoginLinkRecord) -> None:
+        self._session.add(
+            LoginLink(
+                id=link.id,
+                user_id=link.user_id,
+                code_hash=link.code_hash,
+                expires_at=link.expires_at,
+                used_at=link.used_at,
+                created_at=link.created_at,
+            )
+        )
+
+    def consume(self, code_hash: str, now: datetime) -> LoginLinkRecord | None:
+        """Atomically mark a valid link as used; None if unknown, used, or expired.
+
+        A single conditional UPDATE: when two requests race with the same code, the database
+        lets exactly one of them change the row.
+        """
+        result = self._session.execute(
+            update(LoginLink)
+            .where(
+                LoginLink.code_hash == code_hash,
+                LoginLink.used_at.is_(None),
+                LoginLink.expires_at > now,
+            )
+            .values(used_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if cast(CursorResult[Any], result).rowcount != 1:
+            return None
+        row = self._session.scalars(select(LoginLink).where(LoginLink.code_hash == code_hash)).one()
+        return LoginLinkRecord(
+            id=row.id,
+            user_id=row.user_id,
+            code_hash=row.code_hash,
+            expires_at=row.expires_at,
+            used_at=row.used_at,
+            created_at=row.created_at,
+        )
+
+
+# ============================================================================ project-scoped
+
+
+class ProjectRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, project_id: str, project: Project) -> None:
+        _check_owner(project_id, project.id)
+        self._session.add(project)
+
+    def get(self, project_id: str) -> Project | None:
+        return self._session.get(Project, project_id)
+
+    def delete(self, project_id: str) -> bool:
+        """Delete a project and, through ON DELETE CASCADE, everything it owns (§6.1). Audit
+        entries survive with project_id set to NULL. Callers confirm with the slug first."""
+        result = self._session.execute(delete(Project).where(Project.id == project_id))
+        return cast(CursorResult[Any], result).rowcount == 1
+
+
+class MembershipRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def set_role(self, project_id: str, user_id: str, role: Role, now: datetime) -> None:
+        row = self._session.get(ProjectMember, (project_id, user_id))
+        if row is None:
+            self._session.add(
+                ProjectMember(project_id=project_id, user_id=user_id, role=role, added_at=now)
+            )
+        else:
+            row.role = role
+        self._session.flush()
+
+    def role_of(self, project_id: str, user_id: str) -> Role | None:
+        stmt = select(ProjectMember.role).where(
+            ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
+        )
+        role = self._session.scalars(stmt).one_or_none()
+        return cast(Role | None, role)
+
+
+class ContextHeadRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, project_id: str, head: ContextHead) -> None:
+        _check_owner(project_id, head.project_id)
+        self._session.add(head)
+
+    def get(self, project_id: str) -> ContextHead | None:
+        return self._session.get(ContextHead, project_id)
+
+
+class ScopedRepository[RowT: ProjectRow]:
+    """get / list / add for a table whose rows belong to one project."""
+
+    _model: type[RowT]
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get(self, project_id: str, row_id: str) -> RowT | None:
+        stmt = select(self._model).where(
+            self._model.project_id == project_id, self._model.id == row_id
+        )
+        return self._session.scalars(stmt).one_or_none()
+
+    def list_all(self, project_id: str) -> list[RowT]:
+        stmt = select(self._model).where(self._model.project_id == project_id)
+        return list(self._session.scalars(stmt.order_by(self._model.id)))
+
+    def add(self, project_id: str, row: RowT) -> None:
+        _check_owner(project_id, row.project_id)
+        self._session.add(row)
+
+
+class ItemRepository[ItemT: ItemColumns](ScopedRepository[ItemT]):
+    """Context items are never hard-deleted, so there is no delete method (§6.1)."""
+
+    def list_active(self, project_id: str) -> list[ItemT]:
+        stmt = select(self._model).where(
+            self._model.project_id == project_id, self._model.archived_at.is_(None)
+        )
+        return list(self._session.scalars(stmt.order_by(self._model.id)))
+
+
+class TaskRepository(ItemRepository[Task]):
+    _model = Task
+
+
+class DecisionRepository(ItemRepository[Decision]):
+    _model = Decision
+
+
+class FailedAttemptRepository(ItemRepository[FailedAttempt]):
+    _model = FailedAttempt
+
+
+class BugRepository(ItemRepository[Bug]):
+    _model = Bug
+
+
+class ContextNoteRepository(ItemRepository[ContextNote]):
+    _model = ContextNote
+
+
+class TechStackRepository(ItemRepository[TechStackItem]):
+    _model = TechStackItem
+
+
+class ProjectFileRepository(ItemRepository[ProjectFile]):
+    _model = ProjectFile
+
+
+class AgentSessionRepository(ScopedRepository[AgentSession]):
+    _model = AgentSession
+
+
+class ContextVersionRepository:
+    """Append-only history (invariant I6): versions are added and read, never updated or
+    deleted. Only project deletion removes them."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, project_id: str, version: ContextVersion) -> None:
+        _check_owner(project_id, version.project_id)
+        self._session.add(version)
+
+    def get(self, project_id: str, number: int) -> ContextVersion | None:
+        stmt = select(ContextVersion).where(
+            ContextVersion.project_id == project_id, ContextVersion.number == number
+        )
+        return self._session.scalars(stmt).one_or_none()
+
+    def list_all(self, project_id: str) -> list[ContextVersion]:
+        stmt = select(ContextVersion).where(ContextVersion.project_id == project_id)
+        return list(self._session.scalars(stmt.order_by(ContextVersion.number)))
+
+
+class AuditLogRepository:
+    """Append-only audit trail: entries are added and read, never updated or deleted."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def append(self, project_id: str | None, entry: AuditLog) -> None:
+        if entry.project_id != project_id:
+            raise ValueError("the audit entry belongs to a different project than the one given")
+        self._session.add(entry)
+
+    def list_for_project(self, project_id: str, *, limit: int = 100) -> list[AuditLog]:
+        stmt = (
+            select(AuditLog)
+            .where(AuditLog.project_id == project_id)
+            .order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc())
+            .limit(limit)
+        )
+        return list(self._session.scalars(stmt))

@@ -23,8 +23,11 @@ class CoreSettings(BaseSettings):
     )
 
     mode: Literal["local", "cloud"] = "local"
-    # Local mode keeps its secret (and, from Phase 4, its database) here. Created with mode 0700.
+    # Local mode keeps its secret and its SQLite database here. Created with mode 0700.
     data_dir: Path = Field(default_factory=_default_data_dir)
+    # Empty: SQLite at <data_dir>/contextbridge.db. Or postgresql://user:password@host:port/db.
+    # A secret because it can contain a password: it is never logged or printed.
+    database_url: SecretStr | None = None
     # Required in cloud mode. In local mode a random secret is generated in data_dir on first run.
     jwt_secret: SecretStr | None = None
     session_ttl_minutes: int = Field(default=480, ge=5, le=24 * 60)

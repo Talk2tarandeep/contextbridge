@@ -14,12 +14,14 @@ from typing import Any
 import pytest
 import structlog
 from fastapi.testclient import TestClient
+from sqlalchemy import make_url
 
 from contextbridge_api.main import create_app
-from contextbridge_api.manage import banner, check_bind_host, sign_in_url
+from contextbridge_api.manage import banner, check_bind_host, main, sign_in_url
 from contextbridge_api.settings import ApiSettings
 from contextbridge_core.local import LocalContextBridge
 from contextbridge_core.observability import configure_logging
+from contextbridge_core.schema.auth import RequestContext
 from contextbridge_core.settings import CoreSettings
 from tests.helpers import ManualClock, fake_secret
 
@@ -34,17 +36,6 @@ def logs() -> Iterator[io.StringIO]:
     yield buffer
     logging.getLogger().handlers = []
     structlog.reset_defaults()
-
-
-@pytest.fixture
-def clock() -> ManualClock:
-    return ManualClock()
-
-
-@pytest.fixture
-def bridge(tmp_path: Path, clock: ManualClock) -> LocalContextBridge:
-    settings = CoreSettings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
-    return LocalContextBridge(settings, clock=clock)
 
 
 @pytest.fixture
@@ -308,3 +299,54 @@ def test_banner_contains_the_sign_in_link(bridge: LocalContextBridge) -> None:
     text = banner(url, link.expires_at)
     assert url in text
     assert url.startswith("http://127.0.0.1:8787/api/v1/auth/local/callback?code=cbl_")
+
+
+# ------------------------------------------------------------------ manage login-link / migrate
+
+
+def use_settings(monkeypatch: pytest.MonkeyPatch, settings: CoreSettings, workdir: Path) -> None:
+    """Point the manage commands at the test database, away from the repository's .env file."""
+    assert settings.database_url is not None
+    monkeypatch.chdir(workdir)
+    for name in ("CB_MODE", "CB_JWT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CB_DATA_DIR", str(settings.data_dir))
+    monkeypatch.setenv("CB_DATABASE_URL", settings.database_url.get_secret_value())
+
+
+def test_login_link_command_prints_a_link_the_running_server_accepts(
+    core_settings: CoreSettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    logs: io.StringIO,
+) -> None:
+    """Links are stored in the database, so a link printed by `manage login-link` in a second
+    terminal signs in to the server that is already running (no restart needed)."""
+    use_settings(monkeypatch, core_settings, tmp_path)
+    running_server = LocalContextBridge(core_settings)
+    try:
+        assert main(["login-link"]) == 0
+        output = capsys.readouterr().out
+        code = output.split("code=", 1)[1].split()[0]
+        session = running_server.exchange_login_code(code, RequestContext(request_id="req_test"))
+        assert session.user.is_local_owner
+    finally:
+        running_server.close()
+
+
+def test_migrate_command_reports_the_revision_without_the_password(
+    core_settings: CoreSettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    logs: io.StringIO,
+) -> None:
+    use_settings(monkeypatch, core_settings, tmp_path)
+    assert main(["migrate"]) == 0
+    output = capsys.readouterr().out
+    assert "schema revision 0001" in output
+    assert core_settings.database_url is not None
+    password = make_url(core_settings.database_url.get_secret_value()).password
+    if password:
+        assert str(password) not in output
