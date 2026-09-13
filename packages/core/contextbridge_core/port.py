@@ -14,6 +14,12 @@ from contextbridge_core.schema.auth import (
     SessionIssued,
     UserInfo,
 )
+from contextbridge_core.schema.live import ProjectContext, SessionSummary
+from contextbridge_core.schema.ops import CommitResult, ContextOp
+from contextbridge_core.schema.primitives import AgentKind, SourceKind
+from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
+from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
+from contextbridge_core.schema.snapshot import VersionMeta
 
 
 class ContextBridgePort(Protocol):
@@ -33,3 +39,30 @@ class ContextBridgePort(Protocol):
     # Sessions
     def authenticate_session(self, token: str) -> Actor: ...
     def get_me(self, actor: Actor) -> UserInfo: ...
+
+    # Projects and the context engine (PLAN §10, §14.1)
+    def create_project(self, actor: Actor, request: ProjectCreateRequest) -> ProjectSummary: ...
+    def get_project(self, actor: Actor, project_id: str) -> ProjectSummary: ...
+    def get_context(self, actor: Actor, project_id: str) -> ProjectContext: ...
+    def commit_context(
+        self,
+        actor: Actor,
+        project_id: str,
+        *,
+        base_version: int,
+        ops: list[ContextOp],
+        message: str | None = None,
+        source_kind: SourceKind = "manual",
+        session_id: str | None = None,
+        agent: AgentKind | None = None,
+    ) -> CommitResult: ...
+    def list_versions(self, actor: Actor, project_id: str) -> list[VersionMeta]: ...
+
+    # Agent sessions
+    def create_session(
+        self, actor: Actor, project_id: str, request: SessionCreateRequest
+    ) -> SessionSummary: ...
+    def update_session(
+        self, actor: Actor, project_id: str, session_id: str, request: SessionUpdateRequest
+    ) -> SessionSummary: ...
+    def list_sessions(self, actor: Actor, project_id: str) -> list[SessionSummary]: ...

@@ -18,8 +18,14 @@ from contextbridge_core.schema.auth import (
     SessionIssued,
     UserInfo,
 )
-from contextbridge_core.schema.primitives import SCHEMA_VERSION
+from contextbridge_core.schema.live import ProjectContext, SessionSummary
+from contextbridge_core.schema.ops import CommitResult, ContextOp
+from contextbridge_core.schema.primitives import SCHEMA_VERSION, AgentKind, SourceKind
+from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
+from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
+from contextbridge_core.schema.snapshot import VersionMeta
 from contextbridge_core.services.auth import AuthService
+from contextbridge_core.services.context import ContextService
 from contextbridge_core.services.interfaces import Clock
 from contextbridge_core.settings import CoreSettings
 
@@ -50,6 +56,7 @@ class LocalContextBridge:
             limiter=InMemoryRateLimiter(self.clock),
             clock=self.clock,
         )
+        self._context = ContextService(self.database, self._auth, self.clock)
 
     @property
     def auth(self) -> AuthService:
@@ -84,6 +91,56 @@ class LocalContextBridge:
 
     def get_me(self, actor: Actor) -> UserInfo:
         return self._auth.get_user(actor)
+
+    # ------------------------------------------------------------------ projects and context
+    def create_project(self, actor: Actor, request: ProjectCreateRequest) -> ProjectSummary:
+        return self._context.create_project(actor, request)
+
+    def get_project(self, actor: Actor, project_id: str) -> ProjectSummary:
+        return self._context.get_project(actor, project_id)
+
+    def get_context(self, actor: Actor, project_id: str) -> ProjectContext:
+        return self._context.get_context(actor, project_id)
+
+    def commit_context(
+        self,
+        actor: Actor,
+        project_id: str,
+        *,
+        base_version: int,
+        ops: list[ContextOp],
+        message: str | None = None,
+        source_kind: SourceKind = "manual",
+        session_id: str | None = None,
+        agent: AgentKind | None = None,
+    ) -> CommitResult:
+        return self._context.commit(
+            actor,
+            project_id,
+            base_version=base_version,
+            ops=ops,
+            message=message,
+            source_kind=source_kind,
+            session_id=session_id,
+            agent=agent,
+        )
+
+    def list_versions(self, actor: Actor, project_id: str) -> list[VersionMeta]:
+        return self._context.list_versions(actor, project_id)
+
+    # ------------------------------------------------------------------ sessions
+    def create_session(
+        self, actor: Actor, project_id: str, request: SessionCreateRequest
+    ) -> SessionSummary:
+        return self._context.create_session(actor, project_id, request)
+
+    def update_session(
+        self, actor: Actor, project_id: str, session_id: str, request: SessionUpdateRequest
+    ) -> SessionSummary:
+        return self._context.update_session(actor, project_id, session_id, request)
+
+    def list_sessions(self, actor: Actor, project_id: str) -> list[SessionSummary]:
+        return self._context.list_sessions(actor, project_id)
 
 
 def migrate_database(settings: CoreSettings) -> str:

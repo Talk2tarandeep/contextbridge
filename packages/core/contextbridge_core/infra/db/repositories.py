@@ -12,7 +12,7 @@ belong to a person, not to a project.
 
 from dataclasses import fields
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from sqlalchemy import CursorResult, delete, select, update
 from sqlalchemy.orm import Session
@@ -243,6 +243,67 @@ class TechStackRepository(ItemRepository[TechStackItem]):
 
 class ProjectFileRepository(ItemRepository[ProjectFile]):
     _model = ProjectFile
+
+
+class ContextNoteKindRepository:
+    """Presents one ``kind`` of ``context_notes`` (requirement, constraint, current_state,
+    next_action, or preference) as if it were its own item repository (PLAN §6.5: five
+    ``ContextContent`` sections share this one table, distinguished by ``kind``)."""
+
+    def __init__(self, session: Session, kind: str) -> None:
+        self._repo = ContextNoteRepository(session)
+        self._kind = kind
+
+    def get(self, project_id: str, row_id: str) -> ContextNote | None:
+        row = self._repo.get(project_id, row_id)
+        return row if row is not None and row.kind == self._kind else None
+
+    def list_active(self, project_id: str) -> list[ContextNote]:
+        return [row for row in self._repo.list_active(project_id) if row.kind == self._kind]
+
+    def list_all(self, project_id: str) -> list[ContextNote]:
+        return [row for row in self._repo.list_all(project_id) if row.kind == self._kind]
+
+    def add(self, project_id: str, row: ContextNote) -> None:
+        row.kind = self._kind  # enforced regardless of what the caller set
+        self._repo.add(project_id, row)
+
+
+# ContextContent section -> the table (and, for context_notes, the `kind`) that stores it.
+SECTION_TO_KIND: Final[dict[str, str]] = {
+    "requirements": "requirement",
+    "constraints": "constraint",
+    "current_state": "current_state",
+    "next_actions": "next_action",
+    "preferences": "preference",
+}
+_ITEM_REPOSITORY_CLASS: Final[dict[str, type[Any]]] = {
+    "tasks": TaskRepository,
+    "decisions": DecisionRepository,
+    "failed_attempts": FailedAttemptRepository,
+    "bugs": BugRepository,
+    "tech_stack": TechStackRepository,
+    "important_files": ProjectFileRepository,
+}
+ItemRepositoryLike = (
+    TaskRepository
+    | DecisionRepository
+    | FailedAttemptRepository
+    | BugRepository
+    | TechStackRepository
+    | ProjectFileRepository
+    | ContextNoteKindRepository
+)
+
+
+def item_repository(session: Session, section: str) -> ItemRepositoryLike:
+    """The repository backing one ``ContextContent`` item section, hiding which of the 7 tables
+    (and, for 5 of the 11 sections, which ``kind``) actually stores it."""
+    if section in SECTION_TO_KIND:
+        return ContextNoteKindRepository(session, SECTION_TO_KIND[section])
+    if section not in _ITEM_REPOSITORY_CLASS:
+        raise ValueError(f"'{section}' is not an item section")
+    return cast(ItemRepositoryLike, _ITEM_REPOSITORY_CLASS[section](session))
 
 
 class AgentSessionRepository(ScopedRepository[AgentSession]):

@@ -70,7 +70,10 @@ def _configure_sqlite(engine: Engine) -> None:
 
     @event.listens_for(engine, "begin")
     def _on_begin(connection: Connection) -> None:
-        connection.exec_driver_sql("BEGIN")
+        # IMMEDIATE (not the default DEFERRED) takes the write lock at the start of the
+        # transaction, not on its first write, matching PLAN §10.2 step 2 and avoiding a
+        # "database is locked" error partway through a commit under concurrent writers.
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def _alembic_config(connection: Connection | None = None) -> Config:

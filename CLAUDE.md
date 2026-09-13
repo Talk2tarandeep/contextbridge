@@ -11,11 +11,17 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
 
 ## Status
 - Done: Phase 1 (schema as code), Phase 2 (toolchain), Phase 3 (backend foundation + security),
-  Phase 4 (database, models, migrations; auth state now lives in the database).
-- **Next: Phase 5, context engine and editing API**: `ContextOp`s, pure `apply_ops`, §8 priority
-  rules, `ContextService.commit` (§10.2 protocol, optimistic locking), project creation → v1,
-  `GET /context`, `POST /context/ops`, sessions CRUD, the I1 property test. Deleting a session must
-  follow ADR-015 item 5 (composite keys are NO ACTION).
+  Phase 4 (database, models, migrations), Phase 5 (context engine, editing API, sessions).
+  Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
+  `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
+  `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
+  `schema/ops.py`; `domain/ops.py` has the pure `apply_ops`; `domain/priority.py` has the §8 rules.
+- **Next: Phase 6, extraction pipeline and proposals (MVP-1 merge)**: `ImportService` (§9.1
+  stages), `HeuristicProvider` / `AnthropicProvider` / `OpenAICompatibleProvider`, jobs with
+  polling, proposal creation/review/apply built as `ContextOp`s through the existing
+  `ContextService.commit`. MVP-1 classification only (new → AUTO, touches existing → REVIEW,
+  injection/secret → QUARANTINE, duplicate → SKIP); the full §9.5 rules and CONFLICT arrive in
+  Phase 11. Deleting a session must follow ADR-015 item 5 (composite keys are NO ACTION).
 
 ## Commands (macOS, zsh)
 `make setup` · `make check` (everything CI runs) · `make test` (SQLite) · `make test-postgres`
@@ -46,7 +52,8 @@ sign-in link) · `make login-link` (new link while the server runs) · `make mig
   `save-exact`. shadcn components import the official `cn` package: keep it.
 - Tests use the fixtures in `tests/conftest.py` (`database`, `bridge`, `core_settings`): a fresh
   SQLite file per test, or a fresh Postgres schema when `CB_TEST_DATABASE_URL` is set. Build rows
-  with `tests/db/factories.py`.
+  with `tests/db/factories.py`. API tests additionally use `tests/api/conftest.py`'s `client` and
+  `sign_in`.
 - Timestamps are timezone-aware UTC everywhere (the `UTCDateTime` column type refuses naive values).
 - Never write literal fake secrets in tests: build them with `tests/helpers.fake_secret()`
   (gitleaks and detect-private-key run in pre-commit and `make check`).

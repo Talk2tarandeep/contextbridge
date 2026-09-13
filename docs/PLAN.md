@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | **Locked: v2 + §25 Phase 1 amendments (2026-09-11) + §26 Phase 4 amendments (2026-09-13). Phases 1–4 complete.** |
+| Status | **Locked: v2 + §25 Phase 1 amendments (2026-09-11) + §26 Phase 4 amendments (2026-09-13). Phases 1–5 complete.** |
 | Supersedes | [archive/PLAN-v1.md](archive/PLAN-v1.md) |
 | Rule | Anything marked **[VERIFY-P1]** is an unverified assumption. It must be checked in Phase 1 and must not appear in final docs until verified (§22). |
 
@@ -2642,4 +2642,20 @@ Phase 4 built §6 as real tables and ran every constraint on both SQLite and Pos
 | AM18 | Migrations live in the core (`contextbridge_core/infra/db/migrations`, with `alembic.ini` at the root), because the CLI and MCP server open the same database. Local mode migrates itself at start-up. Cloud mode refuses to start on an old schema (`DATABASE_NOT_READY`) until `manage migrate` runs | §23 `apps/api/alembic` |
 | AM19 | `conflicts.entity_type` gets its CHECK constraint in Phase 11, when its values are defined | §6.6 |
 
-**Next step:** Phase 5, context engine (ops, commit, versions) and editing API.
+### Phase 5 implementation notes (non-binding: no §6/§7/§9/§15 change, so no ADR)
+
+- `ContextOp` (the wire format for `POST /context/ops` and every entity shortcut) lives in
+  `schema/ops.py`, not `domain/ops.py`, so adapters can type request bodies with it without
+  importing `domain` (forbidden by `make imports`). `domain/ops.py` holds only the pure
+  `apply_ops` function that interprets those ops.
+- A no-op edit (setting a field to the value it already has) must not change the content hash, or
+  `NO_CHANGES` (acceptance 3) could never fire on anything but a completely untouched item.
+  `apply_ops` reverts a touched item's or document's provenance back to its previous value when
+  the rest of it turns out to be unchanged, after priorities are recomputed.
+- SQLite transactions now open with `BEGIN IMMEDIATE`, not the default `DEFERRED`, matching §10.2
+  step 2 and taking the write lock up front instead of on the transaction's first write.
+- `/notes` is one endpoint over the five `ContextContent` sections that share the `context_notes`
+  table (§6.5): `kind` selects the section on create; archive reads it from the id's prefix, since
+  every section's prefix is unique.
+
+**Next step:** Phase 6, extraction pipeline and proposals (MVP-1 merge).
