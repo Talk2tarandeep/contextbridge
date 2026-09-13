@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "contextbridge-api"
+version = "0.1.0"
+description = "ContextBridge REST adapter (FastAPI): parse -> call ContextBridgePort -> format."
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+  "contextbridge-core",
+  "fastapi>=0.141,<0.142",
+  "uvicorn>=0.52,<0.53",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["contextbridge_api"]

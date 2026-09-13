@@ -1,0 +1,848 @@
+{
+  "$defs": {
+    "CandidateBug": {
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "related_files": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Related Files",
+          "type": "array"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "status": {
+          "default": "open",
+          "enum": [
+            "open",
+            "resolved",
+            "wontfix"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "severity",
+        "evidence"
+      ],
+      "title": "CandidateBug",
+      "type": "object"
+    },
+    "CandidateComponent": {
+      "properties": {
+        "description": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "files": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Files",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "evidence"
+      ],
+      "title": "CandidateComponent",
+      "type": "object"
+    },
+    "CandidateConstraint": {
+      "properties": {
+        "category": {
+          "enum": [
+            "security",
+            "performance",
+            "compliance",
+            "technical",
+            "business",
+            "other"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "category",
+        "evidence"
+      ],
+      "title": "CandidateConstraint",
+      "type": "object"
+    },
+    "CandidateDecision": {
+      "properties": {
+        "alternatives": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Alternatives",
+          "type": "array"
+        },
+        "change_type": {
+          "default": "new",
+          "enum": [
+            "new",
+            "reaffirm",
+            "change",
+            "revert"
+          ],
+          "title": "Change Type",
+          "type": "string"
+        },
+        "decision": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Decision",
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "previous_value": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Value"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "subject": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "decision",
+        "value",
+        "evidence"
+      ],
+      "title": "CandidateDecision",
+      "type": "object"
+    },
+    "CandidateEnvironment": {
+      "properties": {
+        "env_var_names": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Env Var Names",
+          "type": "array"
+        },
+        "runtimes": {
+          "items": {
+            "$ref": "#/$defs/CandidateRuntime"
+          },
+          "maxItems": 20,
+          "title": "Runtimes",
+          "type": "array"
+        },
+        "services": {
+          "items": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Services",
+          "type": "array"
+        }
+      },
+      "title": "CandidateEnvironment",
+      "type": "object"
+    },
+    "CandidateFailure": {
+      "properties": {
+        "attempt": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Attempt",
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "outcome": {
+          "enum": [
+            "rejected",
+            "failed",
+            "abandoned"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "recommendation": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recommendation"
+        },
+        "related_decision_key": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Related Decision Key"
+        }
+      },
+      "required": [
+        "attempt",
+        "outcome",
+        "evidence"
+      ],
+      "title": "CandidateFailure",
+      "type": "object"
+    },
+    "CandidateFile": {
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Purpose"
+        }
+      },
+      "required": [
+        "path",
+        "evidence"
+      ],
+      "title": "CandidateFile",
+      "type": "object"
+    },
+    "CandidateNextAction": {
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "related_task_title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Related Task Title"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "evidence"
+      ],
+      "title": "CandidateNextAction",
+      "type": "object"
+    },
+    "CandidateNote": {
+      "description": "Used for current_state and preferences.",
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "evidence"
+      ],
+      "title": "CandidateNote",
+      "type": "object"
+    },
+    "CandidateRequirement": {
+      "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "enum": [
+                "functional",
+                "non_functional"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "status": {
+          "default": "active",
+          "enum": [
+            "active",
+            "met",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "evidence"
+      ],
+      "title": "CandidateRequirement",
+      "type": "object"
+    },
+    "CandidateRuntime": {
+      "properties": {
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "CandidateRuntime",
+      "type": "object"
+    },
+    "CandidateTask": {
+      "properties": {
+        "blocked_reason": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocked Reason"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "related_files": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Related Files",
+          "type": "array"
+        },
+        "reopened": {
+          "default": false,
+          "title": "Reopened",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "active",
+            "blocked",
+            "done",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "status",
+        "evidence"
+      ],
+      "title": "CandidateTask",
+      "type": "object"
+    },
+    "CandidateTech": {
+      "properties": {
+        "category": {
+          "enum": [
+            "language",
+            "framework",
+            "database",
+            "infrastructure",
+            "library",
+            "tool",
+            "service",
+            "other"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "evidence"
+      ],
+      "title": "CandidateTech",
+      "type": "object"
+    },
+    "CandidateText": {
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "evidence"
+      ],
+      "title": "CandidateText",
+      "type": "object"
+    },
+    "Evidence": {
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/EvidencePosition"
+        },
+        "quote": {
+          "maxLength": 280,
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "quote",
+        "position"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "EvidencePosition": {
+      "properties": {
+        "chunk": {
+          "minimum": 0,
+          "title": "Chunk",
+          "type": "integer"
+        },
+        "order": {
+          "minimum": 0,
+          "title": "Order",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chunk",
+        "order"
+      ],
+      "title": "EvidencePosition",
+      "type": "object"
+    },
+    "PriorityHint": {
+      "description": "A suggested priority for a candidate, e.g. ref='tasks[2]'. Capped at 'high' by merge (§8).",
+      "properties": {
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "ref": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "priority"
+      ],
+      "title": "PriorityHint",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "architecture_components": {
+      "items": {
+        "$ref": "#/$defs/CandidateComponent"
+      },
+      "maxItems": 50,
+      "title": "Architecture Components",
+      "type": "array"
+    },
+    "architecture_summary": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CandidateText"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "bugs": {
+      "items": {
+        "$ref": "#/$defs/CandidateBug"
+      },
+      "maxItems": 300,
+      "title": "Bugs",
+      "type": "array"
+    },
+    "constraints": {
+      "items": {
+        "$ref": "#/$defs/CandidateConstraint"
+      },
+      "maxItems": 200,
+      "title": "Constraints",
+      "type": "array"
+    },
+    "current_state": {
+      "items": {
+        "$ref": "#/$defs/CandidateNote"
+      },
+      "maxItems": 100,
+      "title": "Current State",
+      "type": "array"
+    },
+    "decisions": {
+      "items": {
+        "$ref": "#/$defs/CandidateDecision"
+      },
+      "maxItems": 300,
+      "title": "Decisions",
+      "type": "array"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CandidateText"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "environment": {
+      "$ref": "#/$defs/CandidateEnvironment"
+    },
+    "failed_attempts": {
+      "items": {
+        "$ref": "#/$defs/CandidateFailure"
+      },
+      "maxItems": 300,
+      "title": "Failed Attempts",
+      "type": "array"
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CandidateText"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "important_files": {
+      "items": {
+        "$ref": "#/$defs/CandidateFile"
+      },
+      "maxItems": 500,
+      "title": "Important Files",
+      "type": "array"
+    },
+    "next_actions": {
+      "items": {
+        "$ref": "#/$defs/CandidateNextAction"
+      },
+      "maxItems": 50,
+      "title": "Next Actions",
+      "type": "array"
+    },
+    "preferences": {
+      "items": {
+        "$ref": "#/$defs/CandidateNote"
+      },
+      "maxItems": 50,
+      "title": "Preferences",
+      "type": "array"
+    },
+    "priority_hints": {
+      "items": {
+        "$ref": "#/$defs/PriorityHint"
+      },
+      "maxItems": 500,
+      "title": "Priority Hints",
+      "type": "array"
+    },
+    "requirements": {
+      "items": {
+        "$ref": "#/$defs/CandidateRequirement"
+      },
+      "maxItems": 300,
+      "title": "Requirements",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "tasks": {
+      "items": {
+        "$ref": "#/$defs/CandidateTask"
+      },
+      "maxItems": 500,
+      "title": "Tasks",
+      "type": "array"
+    },
+    "tech_stack": {
+      "items": {
+        "$ref": "#/$defs/CandidateTech"
+      },
+      "maxItems": 100,
+      "title": "Tech Stack",
+      "type": "array"
+    }
+  },
+  "title": "ExtractionResult",
+  "type": "object"
+}

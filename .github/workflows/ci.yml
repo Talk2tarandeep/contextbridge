@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        # An empty image skips the service, so only the postgres leg starts a database.
+        image: ${{ matrix.database == 'postgres' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_USER: contextbridge
+          POSTGRES_PASSWORD: ci-throwaway-password # CI-only container, never reused
+          POSTGRES_DB: contextbridge_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U contextbridge -d contextbridge_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      CB_TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql://contextbridge:ci-throwaway-password@localhost:5432/contextbridge_test' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements/*.txt
+            **/pyproject.toml
+      - name: Install
+        run: make setup-python PYTHON=python
+      - name: Lint
+        run: make lint
+      - name: Type check
+        run: make typecheck
+      - name: Architecture contracts
+        run: make imports
+      - name: Tests
+        run: make test
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install
+        run: make setup-web
+      - name: Lint, type check, test, build
+        run: make web-check
+
+  secrets:
+    name: Secret scan (full history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --config /repo/.gitleaks.toml --redact --no-banner
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: make setup-python PYTHON=python
+      - run: make setup-web
+      - run: make audit

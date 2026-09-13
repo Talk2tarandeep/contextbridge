@@ -1,0 +1,2218 @@
+{
+  "$defs": {
+    "Architecture": {
+      "additionalProperties": false,
+      "description": "Architecture is edited as one document, so provenance is document-level.",
+      "properties": {
+        "components": {
+          "items": {
+            "$ref": "#/$defs/ArchitectureComponent"
+          },
+          "maxItems": 50,
+          "title": "Components",
+          "type": "array"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "summary": {
+          "default": "",
+          "maxLength": 3000,
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "title": "Architecture",
+      "type": "object"
+    },
+    "ArchitectureComponent": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Files",
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "title": "ArchitectureComponent",
+      "type": "object"
+    },
+    "Bug": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "related_files": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Related Files",
+          "type": "array"
+        },
+        "reproduction": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reproduction"
+        },
+        "resolved_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolved At"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "resolved",
+            "wontfix"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "title",
+        "severity",
+        "status"
+      ],
+      "title": "Bug",
+      "type": "object"
+    },
+    "CommitSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "author_date": {
+          "format": "date-time",
+          "title": "Author Date",
+          "type": "string"
+        },
+        "sha": {
+          "pattern": "^[0-9a-f]{7,64}$",
+          "title": "Sha",
+          "type": "string"
+        },
+        "subject": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha",
+        "subject",
+        "author_date"
+      ],
+      "title": "CommitSummary",
+      "type": "object"
+    },
+    "ConflictSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "detected_at_version": {
+          "minimum": 1,
+          "title": "Detected At Version",
+          "type": "integer"
+        },
+        "entity_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entity Id"
+        },
+        "entity_key": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entity Key"
+        },
+        "entity_type": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "existing_value": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "incoming_evidence": {
+          "anyOf": [
+            {
+              "maxLength": 280,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Incoming Evidence"
+        },
+        "incoming_value": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "kind": {
+          "enum": [
+            "decision_value",
+            "task_status",
+            "bug_status",
+            "goal",
+            "description",
+            "architecture",
+            "environment",
+            "tech_vs_decision",
+            "failure_repeat"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_agent": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude",
+                "chatgpt",
+                "codex",
+                "gemini",
+                "cursor",
+                "copilot",
+                "other",
+                "human"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Agent"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "entity_type",
+        "existing_value",
+        "incoming_value",
+        "detected_at_version"
+      ],
+      "title": "ConflictSummary",
+      "type": "object"
+    },
+    "Constraint": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "enum": [
+            "security",
+            "performance",
+            "compliance",
+            "technical",
+            "business",
+            "other"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "text",
+        "category",
+        "status"
+      ],
+      "title": "Constraint",
+      "type": "object"
+    },
+    "ContextContent": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture": {
+          "$ref": "#/$defs/Architecture"
+        },
+        "bugs": {
+          "items": {
+            "$ref": "#/$defs/Bug"
+          },
+          "maxItems": 500,
+          "title": "Bugs",
+          "type": "array"
+        },
+        "constraints": {
+          "items": {
+            "$ref": "#/$defs/Constraint"
+          },
+          "maxItems": 200,
+          "title": "Constraints",
+          "type": "array"
+        },
+        "current_state": {
+          "items": {
+            "$ref": "#/$defs/StateNote"
+          },
+          "maxItems": 100,
+          "title": "Current State",
+          "type": "array"
+        },
+        "decisions": {
+          "items": {
+            "$ref": "#/$defs/Decision"
+          },
+          "maxItems": 500,
+          "title": "Decisions",
+          "type": "array"
+        },
+        "environment": {
+          "$ref": "#/$defs/Environment"
+        },
+        "failed_attempts": {
+          "items": {
+            "$ref": "#/$defs/FailedAttempt"
+          },
+          "maxItems": 500,
+          "title": "Failed Attempts",
+          "type": "array"
+        },
+        "important_files": {
+          "items": {
+            "$ref": "#/$defs/ImportantFile"
+          },
+          "maxItems": 500,
+          "title": "Important Files",
+          "type": "array"
+        },
+        "next_actions": {
+          "items": {
+            "$ref": "#/$defs/NextAction"
+          },
+          "maxItems": 50,
+          "title": "Next Actions",
+          "type": "array"
+        },
+        "preferences": {
+          "items": {
+            "$ref": "#/$defs/Preference"
+          },
+          "maxItems": 50,
+          "title": "Preferences",
+          "type": "array"
+        },
+        "project": {
+          "$ref": "#/$defs/ProjectFields"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/Requirement"
+          },
+          "maxItems": 300,
+          "title": "Requirements",
+          "type": "array"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/Task"
+          },
+          "maxItems": 1000,
+          "title": "Tasks",
+          "type": "array"
+        },
+        "tech_stack": {
+          "items": {
+            "$ref": "#/$defs/TechStackItem"
+          },
+          "maxItems": 100,
+          "title": "Tech Stack",
+          "type": "array"
+        }
+      },
+      "title": "ContextContent",
+      "type": "object"
+    },
+    "Decision": {
+      "additionalProperties": false,
+      "properties": {
+        "alternatives": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Alternatives",
+          "type": "array"
+        },
+        "decided_at": {
+          "format": "date-time",
+          "title": "Decided At",
+          "type": "string"
+        },
+        "decision": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Decision",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "key": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(\\.[a-z0-9_]+){0,2}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "superseded",
+            "reverted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "superseded_by": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Superseded By"
+        },
+        "supersedes": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supersedes"
+        },
+        "value_norm": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Value Norm",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "key",
+        "decision",
+        "value_norm",
+        "status",
+        "decided_at"
+      ],
+      "title": "Decision",
+      "type": "object"
+    },
+    "Environment": {
+      "additionalProperties": false,
+      "description": "Runtime environment. Environment variable NAMES only, never values.",
+      "properties": {
+        "env_var_names": {
+          "items": {
+            "pattern": "^[A-Z_][A-Z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Env Var Names",
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Notes",
+          "type": "array"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "runtimes": {
+          "additionalProperties": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "propertyNames": {
+            "maxLength": 40,
+            "minLength": 1
+          },
+          "title": "Runtimes",
+          "type": "object"
+        },
+        "services": {
+          "items": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Services",
+          "type": "array"
+        }
+      },
+      "title": "Environment",
+      "type": "object"
+    },
+    "FailedAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Attempt",
+          "type": "string"
+        },
+        "attempted_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attempted At"
+        },
+        "do_not_repeat": {
+          "default": true,
+          "title": "Do Not Repeat",
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "rejected",
+            "failed",
+            "abandoned"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "recommendation": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recommendation"
+        },
+        "related_decision_key": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(\\.[a-z0-9_]+){0,2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Related Decision Key"
+        },
+        "related_task_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Related Task Id"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "attempt",
+        "outcome"
+      ],
+      "title": "FailedAttempt",
+      "type": "object"
+    },
+    "GitCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicted": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Conflicted",
+          "type": "integer"
+        },
+        "staged": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Staged",
+          "type": "integer"
+        },
+        "unstaged": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unstaged",
+          "type": "integer"
+        },
+        "untracked": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Untracked",
+          "type": "integer"
+        }
+      },
+      "title": "GitCounts",
+      "type": "object"
+    },
+    "GitFileState": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "enum": [
+            ".",
+            "M",
+            "T",
+            "A",
+            "D",
+            "R",
+            "C",
+            "U",
+            "?",
+            "!"
+          ],
+          "title": "Index",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "worktree": {
+          "enum": [
+            ".",
+            "M",
+            "T",
+            "A",
+            "D",
+            "R",
+            "C",
+            "U",
+            "?",
+            "!"
+          ],
+          "title": "Worktree",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "index",
+        "worktree"
+      ],
+      "title": "GitFileState",
+      "type": "object"
+    },
+    "GitFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "DONE_TASK_UNCOMMITTED",
+            "UNTRACKED_CHANGES_NOT_IN_CONTEXT",
+            "BRANCH_CHANGED",
+            "COMMITS_SINCE_CONTEXT",
+            "COMMIT_REFERENCES_TASK",
+            "RELATED_FILE_MISSING",
+            "REPO_UNAVAILABLE"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Paths",
+          "type": "array"
+        },
+        "related_item_ids": {
+          "items": {
+            "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Related Item Ids",
+          "type": "array"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "title": "GitFinding",
+      "type": "object"
+    },
+    "GitStateSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "ahead": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ahead"
+        },
+        "behind": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Behind"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
+        "changed_files": {
+          "items": {
+            "$ref": "#/$defs/GitFileState"
+          },
+          "maxItems": 200,
+          "title": "Changed Files",
+          "type": "array"
+        },
+        "counts": {
+          "$ref": "#/$defs/GitCounts"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/GitFinding"
+          },
+          "maxItems": 200,
+          "title": "Findings",
+          "type": "array"
+        },
+        "head_sha": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{7,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Head Sha"
+        },
+        "head_subject": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Head Subject"
+        },
+        "is_detached": {
+          "default": false,
+          "title": "Is Detached",
+          "type": "boolean"
+        },
+        "is_stale": {
+          "default": false,
+          "title": "Is Stale",
+          "type": "boolean"
+        },
+        "origin": {
+          "enum": [
+            "server",
+            "cli_upload"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "recent_commits": {
+          "items": {
+            "$ref": "#/$defs/CommitSummary"
+          },
+          "maxItems": 10,
+          "title": "Recent Commits",
+          "type": "array"
+        },
+        "snapshot_id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "taken_at": {
+          "format": "date-time",
+          "title": "Taken At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot_id",
+        "taken_at",
+        "origin"
+      ],
+      "title": "GitStateSummary",
+      "type": "object"
+    },
+    "ImportantFile": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Purpose"
+        },
+        "related_task_ids": {
+          "items": {
+            "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Related Task Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "path"
+      ],
+      "title": "ImportantFile",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "LiveState": {
+      "additionalProperties": false,
+      "properties": {
+        "computed_at": {
+          "format": "date-time",
+          "title": "Computed At",
+          "type": "string"
+        },
+        "current_task_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Task Id"
+        },
+        "git": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitStateSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_agent": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude",
+                "chatgpt",
+                "codex",
+                "gemini",
+                "cursor",
+                "copilot",
+                "other",
+                "human"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Agent"
+        },
+        "open_conflicts": {
+          "items": {
+            "$ref": "#/$defs/ConflictSummary"
+          },
+          "maxItems": 500,
+          "title": "Open Conflicts",
+          "type": "array"
+        },
+        "pending_proposals": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Pending Proposals",
+          "type": "integer"
+        },
+        "quality": {
+          "$ref": "#/$defs/QualityReport"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionSummary"
+          },
+          "maxItems": 50,
+          "title": "Sessions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "quality",
+        "computed_at"
+      ],
+      "title": "LiveState",
+      "type": "object"
+    },
+    "NextAction": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "related_task_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Related Task Id"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "text",
+        "status"
+      ],
+      "title": "NextAction",
+      "type": "object"
+    },
+    "Preference": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "text",
+        "status"
+      ],
+      "title": "Preference",
+      "type": "object"
+    },
+    "ProjectFields": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "$ref": "#/$defs/TextField"
+        },
+        "goal": {
+          "$ref": "#/$defs/TextField"
+        }
+      },
+      "title": "ProjectFields",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Where a fact came from and when it changed.",
+      "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude",
+                "chatgpt",
+                "codex",
+                "gemini",
+                "cursor",
+                "copilot",
+                "other",
+                "human"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "created_in_version": {
+          "minimum": 1,
+          "title": "Created In Version",
+          "type": "integer"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "maxLength": 280,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidence"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "source_kind": {
+          "enum": [
+            "manual",
+            "import",
+            "mcp",
+            "restore",
+            "file_import",
+            "conflict_resolution",
+            "system"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "updated_in_version": {
+          "minimum": 1,
+          "title": "Updated In Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "created_in_version",
+        "updated_in_version",
+        "source_kind",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "QualityDimension": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "enum": [
+            "goal_clarity",
+            "current_state",
+            "tasks",
+            "next_action",
+            "decisions",
+            "failure_memory",
+            "git_consistency"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Reasons",
+          "type": "array"
+        },
+        "score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Score",
+          "type": "integer"
+        },
+        "weight": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Weight",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "weight",
+        "score"
+      ],
+      "title": "QualityDimension",
+      "type": "object"
+    },
+    "QualityReport": {
+      "additionalProperties": false,
+      "properties": {
+        "content_score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Content Score",
+          "type": "integer"
+        },
+        "dimensions": {
+          "items": {
+            "$ref": "#/$defs/QualityDimension"
+          },
+          "maxItems": 7,
+          "title": "Dimensions",
+          "type": "array"
+        },
+        "penalty": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Penalty",
+          "type": "integer"
+        },
+        "score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Score",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "score",
+        "content_score"
+      ],
+      "title": "QualityReport",
+      "type": "object"
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "enum": [
+                "functional",
+                "non_functional"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "met",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "text",
+        "status"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "SessionSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "enum": [
+            "claude",
+            "chatgpt",
+            "codex",
+            "gemini",
+            "cursor",
+            "copilot",
+            "other",
+            "human"
+          ],
+          "title": "Agent",
+          "type": "string"
+        },
+        "agent_detail": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Detail"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended At"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "items_added": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Items Added",
+          "type": "integer"
+        },
+        "items_updated": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Items Updated",
+          "type": "integer"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "import",
+            "mcp",
+            "manual"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "versions": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 1000,
+          "title": "Versions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "agent",
+        "label",
+        "origin",
+        "started_at"
+      ],
+      "title": "SessionSummary",
+      "type": "object"
+    },
+    "StateNote": {
+      "additionalProperties": false,
+      "description": "A statement about the current state of the project (``current_state`` section).",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "text",
+        "status"
+      ],
+      "title": "StateNote",
+      "type": "object"
+    },
+    "Task": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked_reason": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocked Reason"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Completed At"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "related_files": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Related Files",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "active",
+            "blocked",
+            "done",
+            "dropped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "status_changed_at": {
+          "format": "date-time",
+          "title": "Status Changed At",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "title",
+        "status",
+        "status_changed_at"
+      ],
+      "title": "Task",
+      "type": "object"
+    },
+    "TechStackItem": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "enum": [
+            "language",
+            "framework",
+            "database",
+            "infrastructure",
+            "library",
+            "tool",
+            "service",
+            "other"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "priority": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "priority_locked": {
+          "default": false,
+          "title": "Priority Locked",
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "required": [
+        "id",
+        "priority",
+        "provenance",
+        "name",
+        "category"
+      ],
+      "title": "TechStackItem",
+      "type": "object"
+    },
+    "TextField": {
+      "additionalProperties": false,
+      "description": "A single text value (goal or description) with its provenance.",
+      "properties": {
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "title": "TextField",
+      "type": "object"
+    },
+    "TokenEstimate": {
+      "additionalProperties": false,
+      "description": "Token counts are always labelled estimates (ADR-011).",
+      "properties": {
+        "is_estimate": {
+          "const": true,
+          "default": true,
+          "title": "Is Estimate",
+          "type": "boolean"
+        },
+        "method": {
+          "enum": [
+            "heuristic_v1",
+            "tiktoken_cl100k",
+            "anthropic_count_tokens"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "value": {
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "value",
+        "method"
+      ],
+      "title": "TokenEstimate",
+      "type": "object"
+    },
+    "VersionMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude",
+                "chatgpt",
+                "codex",
+                "gemini",
+                "cursor",
+                "copilot",
+                "other",
+                "human"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent"
+        },
+        "content_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "context_quality": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Context Quality",
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "git_head_at_commit": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{7,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Head At Commit"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "parent_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Version"
+        },
+        "project_id": {
+          "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "project_name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Project Name",
+          "type": "string"
+        },
+        "project_slug": {
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
+          "title": "Project Slug",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "source_kind": {
+          "enum": [
+            "manual",
+            "import",
+            "mcp",
+            "restore",
+            "file_import",
+            "conflict_resolution",
+            "system"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "token_estimate": {
+          "$ref": "#/$defs/TokenEstimate"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "project_id",
+        "project_name",
+        "project_slug",
+        "version",
+        "parent_version",
+        "created_at",
+        "source_kind",
+        "content_hash",
+        "token_estimate",
+        "context_quality"
+      ],
+      "title": "VersionMeta",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The canonical object returned by ``GET /context`` and MCP: knowledge plus live state.",
+  "properties": {
+    "content": {
+      "$ref": "#/$defs/ContextContent"
+    },
+    "live": {
+      "$ref": "#/$defs/LiveState"
+    },
+    "meta": {
+      "$ref": "#/$defs/VersionMeta"
+    }
+  },
+  "required": [
+    "meta",
+    "content",
+    "live"
+  ],
+  "title": "ProjectContext",
+  "type": "object"
+}

@@ -1,0 +1,77 @@
+"""LocalContextBridge: the in-process implementation of ContextBridgePort (composition root).
+
+It wires settings, clock, stores and services together. Adapters construct it once and call
+only the port methods.
+"""
+
+from contextbridge_core import __version__
+from contextbridge_core.infra.clock import SystemClock
+from contextbridge_core.infra.memory import (
+    InMemoryLoginLinkStore,
+    InMemoryMembershipStore,
+    InMemoryUserStore,
+)
+from contextbridge_core.infra.ratelimit import InMemoryRateLimiter
+from contextbridge_core.infra.security import load_or_create_secret
+from contextbridge_core.schema.auth import (
+    Actor,
+    HealthStatus,
+    LoginLinkIssued,
+    RequestContext,
+    SessionIssued,
+    UserInfo,
+)
+from contextbridge_core.schema.primitives import SCHEMA_VERSION
+from contextbridge_core.services.auth import AuthService
+from contextbridge_core.services.interfaces import Clock
+from contextbridge_core.settings import CoreSettings
+
+
+class LocalContextBridge:
+    def __init__(self, settings: CoreSettings, *, clock: Clock | None = None) -> None:
+        self.settings = settings
+        self.clock: Clock = clock or SystemClock()
+        if settings.jwt_secret is not None:
+            secret = settings.jwt_secret.get_secret_value().encode("utf-8")
+        else:
+            secret = load_or_create_secret(settings.data_dir)
+        self.memberships = InMemoryMembershipStore()
+        self._auth = AuthService(
+            settings=settings,
+            secret=secret,
+            users=InMemoryUserStore(),
+            links=InMemoryLoginLinkStore(),
+            memberships=self.memberships,
+            limiter=InMemoryRateLimiter(self.clock),
+            clock=self.clock,
+        )
+
+    @property
+    def auth(self) -> AuthService:
+        return self._auth
+
+    def health(self) -> HealthStatus:
+        return HealthStatus(
+            status="ok", version=__version__, mode=self.settings.mode, schema_version=SCHEMA_VERSION
+        )
+
+    def ensure_local_owner(self) -> UserInfo:
+        return self._auth.ensure_local_owner()
+
+    def issue_login_link(self) -> LoginLinkIssued:
+        return self._auth.issue_login_link()
+
+    def exchange_login_code(self, code: str, ctx: RequestContext) -> SessionIssued:
+        return self._auth.exchange_login_code(code, ctx)
+
+    def create_user(self, *, email: str, password: str, display_name: str) -> UserInfo:
+        return self._auth.create_user(email=email, password=password, display_name=display_name)
+
+    def login_with_password(self, email: str, password: str, ctx: RequestContext) -> SessionIssued:
+        return self._auth.login_with_password(email, password, ctx)
+
+    def authenticate_session(self, token: str) -> Actor:
+        return self._auth.authenticate_session(token)
+
+    def get_me(self, actor: Actor) -> UserInfo:
+        return self._auth.get_user(actor)

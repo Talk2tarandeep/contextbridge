@@ -1,0 +1,21 @@
+# gitleaks configuration: the default rule set plus path allowlists for generated and
+# third-party content. Real secrets belong in .env (never committed).
+title = "ContextBridge gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Dependencies, virtual environments, caches and build output"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)dist/''',
+  '''(^|/)build/''',
+  '''(^|/)\.(mypy|ruff|pytest)_cache/''',
+  '''(^|/)__pycache__/''',
+  '''(^|/)\.git/''',
+  '''package-lock\.json$''',
+  # .env is gitignored and is exactly where local secrets are supposed to live.
+  '''(^|/)\.env$''',
+]

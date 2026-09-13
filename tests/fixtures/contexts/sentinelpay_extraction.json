@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0",
+  "goal": null,
+  "description": null,
+  "architecture_summary": null,
+  "architecture_components": [],
+  "environment": {
+    "runtimes": [
+      {
+        "name": "node",
+        "version": "20"
+      }
+    ],
+    "services": [],
+    "env_var_names": []
+  },
+  "tech_stack": [],
+  "requirements": [],
+  "constraints": [],
+  "current_state": [
+    {
+      "text": "Alerts are published to Redis but the dashboard does not receive them yet.",
+      "evidence": {
+        "quote": "the dashboard still shows nothing",
+        "position": {
+          "chunk": 0,
+          "order": 2
+        }
+      }
+    }
+  ],
+  "next_actions": [
+    {
+      "text": "Add heartbeat pings and exponential reconnect backoff.",
+      "related_task_title": "Implement WebSocket alerts",
+      "evidence": {
+        "quote": "next: heartbeat + backoff",
+        "position": {
+          "chunk": 1,
+          "order": 3
+        }
+      }
+    }
+  ],
+  "preferences": [],
+  "tasks": [
+    {
+      "title": "Implement WebSocket alerts",
+      "description": null,
+      "status": "active",
+      "blocked_reason": null,
+      "related_files": [
+        "frontend/src/hooks/useAlerts.ts"
+      ],
+      "reopened": false,
+      "evidence": {
+        "quote": "let's keep going on the websocket alerts",
+        "position": {
+          "chunk": 0,
+          "order": 0
+        }
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "key": "realtime.transport",
+      "subject": "live alert transport",
+      "decision": "Keep using WebSockets",
+      "value": "WebSocket",
+      "reason": null,
+      "alternatives": [],
+      "change_type": "reaffirm",
+      "previous_value": null,
+      "evidence": {
+        "quote": "we stay on websockets, polling was already ruled out",
+        "position": {
+          "chunk": 0,
+          "order": 1
+        }
+      }
+    }
+  ],
+  "failed_attempts": [],
+  "bugs": [
+    {
+      "title": "Frontend reconnect loop after the API restarts",
+      "description": null,
+      "severity": "high",
+      "status": "open",
+      "related_files": [
+        "frontend/src/hooks/useAlerts.ts"
+      ],
+      "evidence": {
+        "quote": "it reconnects in a tight loop when I restart uvicorn",
+        "position": {
+          "chunk": 1,
+          "order": 0
+        }
+      }
+    }
+  ],
+  "important_files": [],
+  "priority_hints": []
+}

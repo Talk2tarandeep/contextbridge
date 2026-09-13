@@ -1,0 +1,57 @@
+"""Authentication records and pure rules (PLAN §6.4). Storage lives in the infrastructure layer."""
+
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Final
+
+MAX_FAILED_LOGINS: Final = 5
+LOCKOUT: Final = timedelta(minutes=15)
+MIN_PASSWORD_LENGTH: Final = 12
+
+
+@dataclass(frozen=True)
+class UserRecord:
+    id: str
+    email: str
+    display_name: str
+    password_hash: str | None
+    is_local_owner: bool
+    is_active: bool
+    failed_login_count: int
+    locked_until: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class LoginLinkRecord:
+    id: str
+    user_id: str
+    code_hash: str
+    expires_at: datetime
+    used_at: datetime | None
+    created_at: datetime
+
+
+def is_locked(user: UserRecord, now: datetime) -> bool:
+    return user.locked_until is not None and user.locked_until > now
+
+
+def after_failed_login(user: UserRecord, now: datetime) -> UserRecord:
+    """Count a failure; lock the account for LOCKOUT after MAX_FAILED_LOGINS in a row."""
+    failures = user.failed_login_count + 1
+    locked_until = now + LOCKOUT if failures >= MAX_FAILED_LOGINS else user.locked_until
+    return replace(user, failed_login_count=failures, locked_until=locked_until, updated_at=now)
+
+
+def after_successful_login(user: UserRecord, now: datetime) -> UserRecord:
+    return replace(user, failed_login_count=0, locked_until=None, updated_at=now)
+
+
+def password_problem(password: str) -> str | None:
+    """Return why a new password is unacceptable, or None."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
+    if len(password) > 1024:
+        return "Password must be at most 1024 characters."
+    return None

@@ -1,0 +1,10 @@
+# Repository development tools, pinned exactly.
+# Transitive dependencies are pinned in constraints.txt (regenerate with `make lock`).
+pytest==9.1.1
+mypy==2.3.1
+ruff==0.16.7
+import-linter==2.15
+pre-commit==4.6.2
+pip-audit==2.10.1
+# HTTP client used by Starlette's TestClient in API tests
+httpx2==2.12.0

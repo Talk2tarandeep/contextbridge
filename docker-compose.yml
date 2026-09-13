@@ -1,0 +1,25 @@
+# Local development services. Start with `make db-up` (waits until healthy).
+# Values come from .env (created by `make setup` with a random password). Never commit .env.
+name: contextbridge
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-contextbridge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (run make setup)}
+      POSTGRES_DB: ${POSTGRES_DB:-contextbridge}
+    ports:
+      # Bound to localhost only: the database is never exposed to your network.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  db-data:

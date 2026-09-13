@@ -1,0 +1,843 @@
+{
+  "meta": {
+    "schema_version": "1.0",
+    "project_id": "prj_01JA0000000000000000000001",
+    "project_name": "SentinelPay",
+    "project_slug": "sentinelpay",
+    "version": 4,
+    "parent_version": 3,
+    "created_at": "2026-09-03T14:00:00Z",
+    "source_kind": "import",
+    "session_id": "ses_01JA0000000000000000000004",
+    "agent": "chatgpt",
+    "message": "Imported ChatGPT session: WebSocket client work",
+    "git_head_at_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    "content_hash": "203554d47ea4311afbaaba2382a004e034108a3de62e80dd6675ea440599c5c2",
+    "token_estimate": {
+      "value": 4674,
+      "method": "heuristic_v1",
+      "is_estimate": true
+    },
+    "context_quality": 82
+  },
+  "content": {
+    "project": {
+      "description": {
+        "text": "AI-powered fraud detection platform for card transactions.",
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        }
+      },
+      "goal": {
+        "text": "Detect fraudulent card transactions in real time and alert analysts within 2 seconds of scoring.",
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        }
+      }
+    },
+    "architecture": {
+      "summary": "React SPA → FastAPI → PostgreSQL. Scored transactions that look fraudulent create alerts; Redis pub/sub fans alert events out to a WebSocket endpoint.",
+      "components": [
+        {
+          "id": "cmp_01JA0000000000000000000001",
+          "name": "api",
+          "description": "FastAPI application: /score and alert endpoints.",
+          "files": [
+            "backend/main.py"
+          ]
+        },
+        {
+          "id": "cmp_01JA0000000000000000000002",
+          "name": "scorer",
+          "description": "scikit-learn model that scores each transaction.",
+          "files": [
+            "backend/scoring.py"
+          ]
+        },
+        {
+          "id": "cmp_01JA0000000000000000000003",
+          "name": "alert-stream",
+          "description": "WebSocket endpoint fed by Redis pub/sub.",
+          "files": [
+            "backend/websocket.py"
+          ]
+        },
+        {
+          "id": "cmp_01JA0000000000000000000004",
+          "name": "dashboard",
+          "description": "Analyst dashboard that lists live alerts.",
+          "files": [
+            "frontend/src/components/Alerts.jsx",
+            "frontend/src/hooks/useAlerts.ts"
+          ]
+        }
+      ],
+      "provenance": {
+        "created_in_version": 1,
+        "updated_in_version": 3,
+        "source_kind": "import",
+        "session_id": "ses_01JA0000000000000000000001",
+        "agent": "claude",
+        "evidence": null,
+        "created_at": "2026-09-01T09:30:00Z",
+        "updated_at": "2026-09-02T10:00:00Z"
+      }
+    },
+    "environment": {
+      "runtimes": {
+        "python": "3.12",
+        "node": "20"
+      },
+      "services": [
+        "postgres",
+        "redis"
+      ],
+      "env_var_names": [
+        "DATABASE_URL",
+        "JWT_SECRET",
+        "MODEL_PATH",
+        "REDIS_URL"
+      ],
+      "notes": [
+        "Run the API with uvicorn on port 8000."
+      ],
+      "provenance": {
+        "created_in_version": 2,
+        "updated_in_version": 3,
+        "source_kind": "import",
+        "session_id": "ses_01JA0000000000000000000002",
+        "agent": "claude",
+        "evidence": null,
+        "created_at": "2026-09-01T11:10:00Z",
+        "updated_at": "2026-09-02T10:00:00Z"
+      }
+    },
+    "tech_stack": [
+      {
+        "id": "tech_01JA0000000000000000000001",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "name": "React",
+        "category": "framework",
+        "version": "18",
+        "notes": null
+      },
+      {
+        "id": "tech_01JA0000000000000000000002",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "name": "FastAPI",
+        "category": "framework",
+        "version": null,
+        "notes": null
+      },
+      {
+        "id": "tech_01JA0000000000000000000003",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "name": "PostgreSQL",
+        "category": "database",
+        "version": "16",
+        "notes": null
+      },
+      {
+        "id": "tech_01JA0000000000000000000004",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "name": "Python",
+        "category": "language",
+        "version": "3.12",
+        "notes": null
+      },
+      {
+        "id": "tech_01JA0000000000000000000005",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "name": "scikit-learn",
+        "category": "library",
+        "version": null,
+        "notes": null
+      },
+      {
+        "id": "tech_01JA0000000000000000000006",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 3,
+          "updated_in_version": 3,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000003",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-02T10:00:00Z",
+          "updated_at": "2026-09-02T10:00:00Z"
+        },
+        "name": "Redis",
+        "category": "service",
+        "version": "7",
+        "notes": null
+      }
+    ],
+    "requirements": [
+      {
+        "id": "req_01JA0000000000000000000001",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "text": "Score each transaction within 200 ms (p95).",
+        "category": "non_functional",
+        "status": "active"
+      },
+      {
+        "id": "req_01JA0000000000000000000002",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "text": "Push fraud alerts to the analyst dashboard within 2 seconds of scoring.",
+        "category": "non_functional",
+        "status": "active"
+      },
+      {
+        "id": "req_01JA0000000000000000000003",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "text": "Analysts can mark an alert as confirmed fraud or a false positive.",
+        "category": "functional",
+        "status": "active"
+      }
+    ],
+    "constraints": [
+      {
+        "id": "con_01JA0000000000000000000001",
+        "priority": "critical",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "text": "Never write card numbers or other personal data to logs.",
+        "category": "security",
+        "status": "active"
+      },
+      {
+        "id": "con_01JA0000000000000000000002",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "text": "Run on a single PostgreSQL instance for the MVP.",
+        "category": "technical",
+        "status": "active"
+      }
+    ],
+    "current_state": [
+      {
+        "id": "st_01JA0000000000000000000001",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "text": "The /score endpoint works end to end with the trained model.",
+        "status": "active"
+      },
+      {
+        "id": "st_01JA0000000000000000000002",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 4,
+          "updated_in_version": 4,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000004",
+          "agent": "chatgpt",
+          "evidence": null,
+          "created_at": "2026-09-03T14:00:00Z",
+          "updated_at": "2026-09-03T14:00:00Z"
+        },
+        "text": "Alerts are stored in PostgreSQL and published to Redis, but the dashboard does not receive them yet.",
+        "status": "active"
+      }
+    ],
+    "next_actions": [
+      {
+        "id": "nxt_01JA0000000000000000000001",
+        "priority": "critical",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 4,
+          "updated_in_version": 4,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000004",
+          "agent": "chatgpt",
+          "evidence": null,
+          "created_at": "2026-09-03T14:00:00Z",
+          "updated_at": "2026-09-03T14:00:00Z"
+        },
+        "text": "Add heartbeat pings and exponential reconnect backoff to the WebSocket client.",
+        "related_task_id": "task_01JA0000000000000000000004",
+        "status": "active"
+      }
+    ],
+    "preferences": [
+      {
+        "id": "pref_01JA0000000000000000000001",
+        "priority": "low",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "text": "Prefer small, typed pull requests with tests.",
+        "status": "active"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "task_01JA0000000000000000000001",
+        "priority": "low",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "title": "Design the system architecture",
+        "description": null,
+        "status": "done",
+        "blocked_reason": null,
+        "status_changed_at": "2026-09-01T11:00:00Z",
+        "completed_at": "2026-09-01T11:00:00Z",
+        "related_files": []
+      },
+      {
+        "id": "task_01JA0000000000000000000002",
+        "priority": "low",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "title": "Implement the transaction scoring API",
+        "description": null,
+        "status": "done",
+        "blocked_reason": null,
+        "status_changed_at": "2026-09-01T17:00:00Z",
+        "completed_at": "2026-09-01T17:00:00Z",
+        "related_files": [
+          "backend/main.py",
+          "backend/scoring.py"
+        ]
+      },
+      {
+        "id": "task_01JA0000000000000000000003",
+        "priority": "low",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "title": "Implement JWT authentication",
+        "description": null,
+        "status": "done",
+        "blocked_reason": null,
+        "status_changed_at": "2026-09-01T18:00:00Z",
+        "completed_at": "2026-09-01T18:00:00Z",
+        "related_files": [
+          "backend/auth.py"
+        ]
+      },
+      {
+        "id": "task_01JA0000000000000000000004",
+        "priority": "critical",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 4,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-03T14:00:00Z"
+        },
+        "title": "Implement WebSocket alerts",
+        "description": "Stream new fraud alerts to the dashboard over a WebSocket.",
+        "status": "active",
+        "blocked_reason": null,
+        "status_changed_at": "2026-09-03T14:00:00Z",
+        "completed_at": null,
+        "related_files": [
+          "backend/websocket.py",
+          "frontend/src/hooks/useAlerts.ts"
+        ]
+      },
+      {
+        "id": "task_01JA0000000000000000000005",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "title": "Add alert acknowledgement UI",
+        "description": null,
+        "status": "pending",
+        "blocked_reason": null,
+        "status_changed_at": "2026-09-01T11:10:00Z",
+        "completed_at": null,
+        "related_files": [
+          "frontend/src/components/Alerts.jsx"
+        ]
+      },
+      {
+        "id": "task_01JA0000000000000000000006",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 3,
+          "updated_in_version": 3,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000003",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-02T10:00:00Z",
+          "updated_at": "2026-09-02T10:00:00Z"
+        },
+        "title": "Load-test the scoring endpoint",
+        "description": null,
+        "status": "blocked",
+        "blocked_reason": "Waiting for an anonymized, production-like transaction dataset.",
+        "status_changed_at": "2026-09-02T10:00:00Z",
+        "completed_at": null,
+        "related_files": []
+      }
+    ],
+    "decisions": [
+      {
+        "id": "dec_01JA0000000000000000000001",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 1,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-01T09:30:00Z"
+        },
+        "key": "database.primary",
+        "decision": "Use PostgreSQL",
+        "value_norm": "postgresql",
+        "reason": "The system processes concurrent card transactions and needs row-level locking and strong consistency.",
+        "alternatives": [
+          "SQLite",
+          "MongoDB"
+        ],
+        "status": "active",
+        "supersedes": null,
+        "superseded_by": null,
+        "decided_at": "2026-09-01T10:00:00Z"
+      },
+      {
+        "id": "dec_01JA0000000000000000000002",
+        "priority": "low",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 1,
+          "updated_in_version": 3,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000001",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T09:30:00Z",
+          "updated_at": "2026-09-02T10:00:00Z"
+        },
+        "key": "realtime.transport",
+        "decision": "Poll /alerts every 5 seconds",
+        "value_norm": "polling",
+        "reason": "Simplest option for the first prototype.",
+        "alternatives": [],
+        "status": "superseded",
+        "supersedes": null,
+        "superseded_by": "dec_01JA0000000000000000000003",
+        "decided_at": "2026-09-01T10:30:00Z"
+      },
+      {
+        "id": "dec_01JA0000000000000000000005",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "key": "auth.method",
+        "decision": "Use JWT access tokens",
+        "value_norm": "jwt",
+        "reason": null,
+        "alternatives": [],
+        "status": "active",
+        "supersedes": null,
+        "superseded_by": null,
+        "decided_at": "2026-09-01T12:00:00Z"
+      },
+      {
+        "id": "dec_01JA0000000000000000000003",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 3,
+          "updated_in_version": 3,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000003",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-02T10:00:00Z",
+          "updated_at": "2026-09-02T10:00:00Z"
+        },
+        "key": "realtime.transport",
+        "decision": "Use WebSockets for live alerts",
+        "value_norm": "websocket",
+        "reason": "Polling added up to 5 seconds of latency and constant idle traffic.",
+        "alternatives": [
+          "HTTP polling",
+          "Server-sent events"
+        ],
+        "status": "active",
+        "supersedes": "dec_01JA0000000000000000000002",
+        "superseded_by": null,
+        "decided_at": "2026-09-02T10:00:00Z"
+      },
+      {
+        "id": "dec_01JA0000000000000000000004",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 3,
+          "updated_in_version": 3,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000003",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-02T10:00:00Z",
+          "updated_at": "2026-09-02T10:00:00Z"
+        },
+        "key": "queue.broker",
+        "decision": "Use Redis pub/sub to fan out alert events",
+        "value_norm": "redis pub/sub",
+        "reason": "Lets several API workers publish to every connected dashboard.",
+        "alternatives": [],
+        "status": "active",
+        "supersedes": null,
+        "superseded_by": null,
+        "decided_at": "2026-09-02T10:30:00Z"
+      }
+    ],
+    "failed_attempts": [
+      {
+        "id": "fail_01JA0000000000000000000001",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 3,
+          "updated_in_version": 3,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000003",
+          "agent": "claude",
+          "evidence": "Polling every 5 s gave us 4-5 s delays and ~700 requests per hour per idle dashboard.",
+          "created_at": "2026-09-02T10:00:00Z",
+          "updated_at": "2026-09-02T10:00:00Z"
+        },
+        "attempt": "Poll /alerts every 5 seconds from the dashboard",
+        "outcome": "rejected",
+        "reason": "Added up to 5 seconds of alert latency and hundreds of idle requests per hour per dashboard.",
+        "recommendation": "Do not repeat; push alerts over the WebSocket stream instead.",
+        "do_not_repeat": true,
+        "related_task_id": "task_01JA0000000000000000000004",
+        "related_decision_key": "realtime.transport",
+        "attempted_at": "2026-09-02T09:00:00Z"
+      }
+    ],
+    "bugs": [
+      {
+        "id": "bug_01JA0000000000000000000001",
+        "priority": "critical",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 4,
+          "updated_in_version": 4,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000004",
+          "agent": "chatgpt",
+          "evidence": null,
+          "created_at": "2026-09-03T14:00:00Z",
+          "updated_at": "2026-09-03T14:00:00Z"
+        },
+        "title": "Frontend reconnect loop after the API restarts",
+        "description": "The alert hook reconnects immediately and indefinitely when the WebSocket closes.",
+        "severity": "high",
+        "status": "open",
+        "reproduction": "Restart the API while the dashboard is open; the client reconnects every few milliseconds.",
+        "related_files": [
+          "frontend/src/hooks/useAlerts.ts"
+        ],
+        "resolved_at": null
+      }
+    ],
+    "important_files": [
+      {
+        "id": "file_01JA0000000000000000000001",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "path": "backend/main.py",
+        "purpose": "FastAPI app and routes.",
+        "related_task_ids": [],
+        "notes": null
+      },
+      {
+        "id": "file_01JA0000000000000000000002",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "path": "backend/auth.py",
+        "purpose": "JWT issuing and verification.",
+        "related_task_ids": [
+          "task_01JA0000000000000000000003"
+        ],
+        "notes": null
+      },
+      {
+        "id": "file_01JA0000000000000000000003",
+        "priority": "medium",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 2,
+          "updated_in_version": 2,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000002",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-01T11:10:00Z",
+          "updated_at": "2026-09-01T11:10:00Z"
+        },
+        "path": "frontend/src/components/Alerts.jsx",
+        "purpose": "Alert list UI.",
+        "related_task_ids": [
+          "task_01JA0000000000000000000005"
+        ],
+        "notes": null
+      },
+      {
+        "id": "file_01JA0000000000000000000004",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 3,
+          "updated_in_version": 3,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000003",
+          "agent": "claude",
+          "evidence": null,
+          "created_at": "2026-09-02T10:00:00Z",
+          "updated_at": "2026-09-02T10:00:00Z"
+        },
+        "path": "backend/websocket.py",
+        "purpose": "WebSocket alert stream.",
+        "related_task_ids": [
+          "task_01JA0000000000000000000004"
+        ],
+        "notes": null
+      },
+      {
+        "id": "file_01JA0000000000000000000005",
+        "priority": "high",
+        "priority_locked": false,
+        "provenance": {
+          "created_in_version": 4,
+          "updated_in_version": 4,
+          "source_kind": "import",
+          "session_id": "ses_01JA0000000000000000000004",
+          "agent": "chatgpt",
+          "evidence": null,
+          "created_at": "2026-09-03T14:00:00Z",
+          "updated_at": "2026-09-03T14:00:00Z"
+        },
+        "path": "frontend/src/hooks/useAlerts.ts",
+        "purpose": "Client-side alert subscription and reconnect logic.",
+        "related_task_ids": [
+          "task_01JA0000000000000000000004"
+        ],
+        "notes": null
+      }
+    ]
+  }
+}
