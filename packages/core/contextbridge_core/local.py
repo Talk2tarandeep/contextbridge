@@ -9,7 +9,12 @@ from typing import Literal
 from contextbridge_core import __version__
 from contextbridge_core.infra.clock import SystemClock
 from contextbridge_core.infra.db.engine import Database
-from contextbridge_core.infra.db.stores import SqlLoginLinkStore, SqlMembershipStore, SqlUserStore
+from contextbridge_core.infra.db.stores import (
+    SqlApiTokenStore,
+    SqlLoginLinkStore,
+    SqlMembershipStore,
+    SqlUserStore,
+)
 from contextbridge_core.infra.git import GitRunner
 from contextbridge_core.infra.ratelimit import InMemoryRateLimiter
 from contextbridge_core.infra.security import load_or_create_secret
@@ -24,6 +29,7 @@ from contextbridge_core.schema.auth import (
 from contextbridge_core.schema.conflicts import ConflictView, ResolveConflictRequest
 from contextbridge_core.schema.diff import ChangesSince, ContextDiff
 from contextbridge_core.schema.handoff import (
+    ContextPreview,
     HandoffCreateRequest,
     HandoffDetail,
     HandoffSummary,
@@ -40,13 +46,25 @@ from contextbridge_core.schema.imports import (
     ProposalView,
     RejectProposalRequest,
 )
-from contextbridge_core.schema.live import GitStateSummary, ProjectContext, SessionSummary
+from contextbridge_core.schema.live import (
+    GitStateSummary,
+    ProjectContext,
+    QualityReport,
+    SessionSummary,
+)
+from contextbridge_core.schema.mcp import AgentUpdateRequest, AgentUpdateResult
 from contextbridge_core.schema.ops import CommitResult, ContextOp
 from contextbridge_core.schema.package import ContextPackage
-from contextbridge_core.schema.primitives import SCHEMA_VERSION, AgentKind, SourceKind
+from contextbridge_core.schema.primitives import (
+    SCHEMA_VERSION,
+    AgentKind,
+    HandoffTarget,
+    SourceKind,
+)
 from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
 from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
 from contextbridge_core.schema.snapshot import ContextSnapshot, VersionMeta
+from contextbridge_core.schema.tokens import TokenCreated, TokenCreateRequest, TokenSummary
 from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.conflicts import ConflictService
 from contextbridge_core.services.context import ContextService
@@ -82,6 +100,7 @@ class LocalContextBridge:
             # Per process. Enough for one local user; a shared limiter arrives with cloud mode.
             limiter=InMemoryRateLimiter(self.clock),
             clock=self.clock,
+            tokens=SqlApiTokenStore(self.database),
         )
         self._context = ContextService(self.database, self._auth, self.clock)
         self._git = GitService(
@@ -111,6 +130,9 @@ class LocalContextBridge:
             ),
             openai_compatible_base_url=settings.openai_compatible_base_url,
             openai_compatible_model=settings.openai_compatible_model,
+            # Per process, like the auth limiter above: one MCP server process per project, so a
+            # process-wide window is exactly the PLAN §15.4 "per token" rule in practice.
+            limiter=InMemoryRateLimiter(self.clock),
         )
         self._handoffs = HandoffService(self.database, self._context, self._auth, self.clock)
         self._conflicts = ConflictService(self.database, self._context, self._auth, self.clock)
@@ -151,6 +173,19 @@ class LocalContextBridge:
     def get_me(self, actor: Actor) -> UserInfo:
         return self._auth.get_user(actor)
 
+    # ------------------------------------------------------------------ API tokens
+    def create_token(self, actor: Actor, request: TokenCreateRequest) -> TokenCreated:
+        return self._auth.create_token(actor, request)
+
+    def list_tokens(self, actor: Actor) -> list[TokenSummary]:
+        return self._auth.list_tokens(actor)
+
+    def revoke_token(self, actor: Actor, token_id: str) -> None:
+        self._auth.revoke_token(actor, token_id)
+
+    def authenticate_token(self, token: str) -> Actor:
+        return self._auth.authenticate_token(token)
+
     # ------------------------------------------------------------------ projects and context
     def create_project(self, actor: Actor, request: ProjectCreateRequest) -> ProjectSummary:
         return self._context.create_project(actor, request)
@@ -161,8 +196,17 @@ class LocalContextBridge:
     def list_projects(self, actor: Actor) -> list[ProjectSummary]:
         return self._context.list_projects(actor)
 
+    def resolve_project_by_slug(self, slug: str) -> str | None:
+        return self._context.resolve_project_by_slug(slug)
+
+    def set_mcp_auto_apply(self, actor: Actor, project_id: str, enabled: bool) -> ProjectSummary:
+        return self._context.set_mcp_auto_apply(actor, project_id, enabled)
+
     def get_context(self, actor: Actor, project_id: str) -> ProjectContext:
         return self._context.get_context(actor, project_id)
+
+    def get_quality(self, actor: Actor, project_id: str) -> QualityReport:
+        return self._context.get_quality(actor, project_id)
 
     def commit_context(
         self,
@@ -251,7 +295,24 @@ class LocalContextBridge:
     ) -> None:
         self._imports.reject_proposal(actor, project_id, proposal_id, request)
 
+    def update_context_from_agent(
+        self, actor: Actor, project_id: str, request: AgentUpdateRequest
+    ) -> AgentUpdateResult:
+        return self._imports.update_context_from_agent(actor, project_id, request)
+
+    def apply_auto_changes(
+        self, actor: Actor, project_id: str, proposal_id: str
+    ) -> AgentUpdateResult:
+        return self._imports.apply_auto_changes(actor, project_id, proposal_id)
+
     # ------------------------------------------------------------------ handoffs and export
+    def render_context(
+        self, actor: Actor, project_id: str, *, target: HandoffTarget, budget_tokens: int | None
+    ) -> ContextPreview:
+        return self._handoffs.render_context(
+            actor, project_id, target=target, budget_tokens=budget_tokens
+        )
+
     def validate_handoff(
         self, actor: Actor, project_id: str, request: HandoffValidateRequest
     ) -> ValidationResult:

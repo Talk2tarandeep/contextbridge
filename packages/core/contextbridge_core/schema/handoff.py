@@ -1,9 +1,8 @@
 """Handoff validation and the wire format for the handoff endpoints (PLAN §12.3, §14.1).
 
-MVP-1 is unbudgeted (PLAN §19 Phase 8 Build note: "Unbudgeted selection in priority order"), so a
-handoff always renders every active item; ``budget_tokens`` only gates the single blocking check
-(``BUDGET_FITS_MANDATORY``). Greedy budget packing and compact rendering for items that don't fit
-arrive in MVP-2.
+Phase 12 adds real budget packing (``domain.handoff.select_for_budget``) and the ``GIT_SYNCED`` /
+``GIT_FINDINGS`` checks below; a handoff created without ``budget_tokens`` still renders every
+active item, matching MVP-1.
 """
 
 from typing import Literal
@@ -27,10 +26,10 @@ ValidationCheckId = Literal[
     "FAILURES_CAPTURED",
     "NO_UNRESOLVED_CONFLICTS",
     "NO_PENDING_PROPOSALS",
+    "GIT_SYNCED",
+    "GIT_FINDINGS",
     "BUDGET_FITS_MANDATORY",
 ]
-# GIT_SYNCED and GIT_FINDINGS (PLAN §12.3) stay out of this list until Phase 10 gives them a real
-# Git state to check — there is no honest way to evaluate them before then.
 Severity = Literal["info", "warning", "blocking"]
 
 
@@ -75,3 +74,15 @@ class HandoffSummary(CBModel):
 class HandoffDetail(HandoffSummary):
     content_markdown: str
     validation: list[ValidationCheck]
+
+
+class ContextPreview(CBModel):
+    """PLAN §15.5's ``get_project_context`` MCP tool: the same §12.4/§12.5 selection and rendering
+    ``create_handoff`` produces, without storing a ``Handoff`` row — a read-only preview, not a
+    handoff a human has chosen to hand off."""
+
+    target: HandoffTarget
+    budget_tokens: int | None = Field(default=None, ge=1)
+    content_markdown: str
+    output_token_estimate: TokenEstimate
+    quality_score: int = Field(ge=0, le=100)

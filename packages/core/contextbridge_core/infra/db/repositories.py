@@ -6,9 +6,11 @@ repositories in a single unit of work.
 Project isolation rule: every method of a project-scoped repository takes ``project_id`` as its
 first argument and filters on it, so a by-id lookup is always ``WHERE project_id = ? AND id = ?``
 and an id from another project finds nothing (no IDOR). ``test_repositories.py`` inspects the
-signatures. Only ``UserRepository`` and ``LoginLinkRepository`` are global: users and sign-in links
-belong to a person, not to a project. ``ProjectRepository.list_for_owner`` is the one deliberate
-exception: discovering which projects an owner has cannot itself be scoped by a project_id.
+signatures. ``UserRepository``, ``LoginLinkRepository`` and ``ApiTokenRepository`` are global:
+users, sign-in links, and API tokens belong to a person, not to a project (an MCP token is scoped
+to one project via its own ``scope_project_id`` column, but the row itself is still looked up by
+the person who owns it). ``ProjectRepository.list_for_owner`` is the one deliberate exception:
+discovering which projects an owner has cannot itself be scoped by a project_id.
 """
 
 from dataclasses import fields
@@ -18,9 +20,10 @@ from typing import Any, Final, cast
 from sqlalchemy import CursorResult, delete, select, update
 from sqlalchemy.orm import Session
 
-from contextbridge_core.domain.auth import LoginLinkRecord, UserRecord
+from contextbridge_core.domain.auth import ApiTokenRecord, LoginLinkRecord, UserRecord
 from contextbridge_core.infra.db.models import (
     AgentSession,
+    ApiToken,
     AuditLog,
     Bug,
     Conflict,
@@ -137,6 +140,47 @@ class LoginLinkRepository:
         )
 
 
+_API_TOKEN_FIELDS = tuple(field.name for field in fields(ApiTokenRecord))
+
+
+class ApiTokenRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, token: ApiTokenRecord) -> None:
+        self._session.add(ApiToken(**{name: getattr(token, name) for name in _API_TOKEN_FIELDS}))
+        self._session.flush()  # surface the token_hash uniqueness violation here, not at commit
+
+    def get(self, token_id: str) -> ApiTokenRecord | None:
+        row = self._session.get(ApiToken, token_id)
+        return _api_token_record(row) if row is not None else None
+
+    def get_by_hash(self, token_hash: str) -> ApiTokenRecord | None:
+        stmt = select(ApiToken).where(ApiToken.token_hash == token_hash)
+        row = self._session.scalars(stmt).one_or_none()
+        return _api_token_record(row) if row is not None else None
+
+    def list_for_user(self, user_id: str) -> list[ApiTokenRecord]:
+        stmt = select(ApiToken).where(ApiToken.user_id == user_id).order_by(ApiToken.created_at)
+        return [_api_token_record(row) for row in self._session.scalars(stmt)]
+
+    def touch_last_used(self, token_id: str, now: datetime) -> None:
+        row = self._session.get(ApiToken, token_id)
+        if row is not None:
+            row.last_used_at = now
+
+    def revoke(self, token_id: str, now: datetime) -> bool:
+        row = self._session.get(ApiToken, token_id)
+        if row is None or row.revoked_at is not None:
+            return False
+        row.revoked_at = now
+        return True
+
+
+def _api_token_record(row: ApiToken) -> ApiTokenRecord:
+    return ApiTokenRecord(**{name: getattr(row, name) for name in _API_TOKEN_FIELDS})
+
+
 # ============================================================================ project-scoped
 
 
@@ -162,6 +206,13 @@ class ProjectRepository:
         one deliberate exception to the project_id-first rule (see module docstring)."""
         stmt = select(Project).where(Project.owner_id == owner_id).order_by(Project.created_at)
         return list(self._session.scalars(stmt))
+
+    def get_by_slug(self, owner_id: str, slug: str) -> Project | None:
+        """Resolves ``--project <slug>`` at MCP startup (PLAN §15.3), before there is a token to
+        authenticate with. Another deliberate exception to the project_id-first rule: finding the
+        project *is* the query, same reasoning as ``list_for_owner``."""
+        stmt = select(Project).where(Project.owner_id == owner_id, Project.slug == slug)
+        return self._session.scalars(stmt).one_or_none()
 
 
 class MembershipRepository:
@@ -382,11 +433,14 @@ class GitSnapshotRepository(ScopedRepository[GitSnapshot]):
 class ProposalRepository(ScopedRepository[Proposal]):
     _model = Proposal
 
-    def count_pending(self, project_id: str) -> int:
+    def list_pending(self, project_id: str) -> list[Proposal]:
         stmt = select(Proposal).where(
             Proposal.project_id == project_id, Proposal.status == "pending"
         )
-        return len(list(self._session.scalars(stmt)))
+        return list(self._session.scalars(stmt))
+
+    def count_pending(self, project_id: str) -> int:
+        return len(self.list_pending(project_id))
 
 
 class ConflictRepository(ScopedRepository[Conflict]):

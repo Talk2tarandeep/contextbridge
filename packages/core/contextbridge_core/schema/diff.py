@@ -59,8 +59,8 @@ class ContextDiff(CBModel):
 
 
 class ChangesSince(CBModel):
-    """PLAN §10.5. ``conflicts`` and ``git_findings`` are stubs until Phase 11 and Phase 10
-    respectively — the same forward-compatible-empty pattern as ``LiveState`` (PLAN §7.5)."""
+    """PLAN §10.5: "what changed while I was gone?" Conflicts and Git findings are read from
+    ``GET /context``'s ``live`` (PLAN §7.5) rather than duplicated onto this response."""
 
     since_version: int = Field(ge=1)
     to_version: int = Field(ge=1)

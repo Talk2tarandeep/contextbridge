@@ -14,6 +14,7 @@ from typing import Any
 import structlog
 
 from contextbridge_core.domain import injection
+from contextbridge_core.domain.agent_changes import agent_changes_to_extraction
 from contextbridge_core.domain.authz import Action
 from contextbridge_core.domain.candidate_scan import scan_candidates
 from contextbridge_core.domain.chunk import Chunk, chunk_turns, clean_turns, parse_turns
@@ -60,12 +61,18 @@ from contextbridge_core.schema.imports import (
     ProposalView,
     RejectProposalRequest,
 )
+from contextbridge_core.schema.mcp import AgentUpdateRequest, AgentUpdateResult
 from contextbridge_core.schema.merge import MergeCounts, ProposedChange
 from contextbridge_core.schema.ops import ContextOp
 from contextbridge_core.schema.text import sanitize_text
 from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.context import ContextService
-from contextbridge_core.services.interfaces import Clock, ExtractionProvider, ProviderResult
+from contextbridge_core.services.interfaces import (
+    Clock,
+    ExtractionProvider,
+    ProviderResult,
+    RateLimiter,
+)
 
 log = structlog.get_logger("contextbridge.imports")
 
@@ -84,6 +91,7 @@ class ImportService:
         openai_compatible_api_key: str | None,
         openai_compatible_base_url: str | None,
         openai_compatible_model: str,
+        limiter: RateLimiter,
     ) -> None:
         self._db = database
         self._context = context
@@ -94,6 +102,20 @@ class ImportService:
         self._openai_api_key = openai_compatible_api_key
         self._openai_base_url = openai_compatible_base_url or "https://api.openai.com/v1"
         self._openai_model = openai_compatible_model
+        self._limiter = limiter
+
+    def _rate_limit_mcp(self, kind: str, actor: Actor, *, limit: int) -> None:
+        """PLAN §15.4: ``save_context`` 20/hour, ``update_context`` 60/hour, per token — stops a
+        looping agent from flooding versions. Scoped to MCP-attributed calls only; the REST
+        ``/imports`` path (human-initiated, source_kind != 'mcp') is never subject to this."""
+        key = f"mcp:{kind}:{actor.token_id or actor.user_id}"
+        decision = self._limiter.hit(key, limit=limit, window=timedelta(hours=1))
+        if not decision.allowed:
+            raise ContextBridgeError(
+                ErrorCode.RATE_LIMITED,
+                f"Too many MCP {kind} calls. Try again later.",
+                retry_after_seconds=decision.retry_after_seconds,
+            )
 
     # ------------------------------------------------------------------ provider resolution
 
@@ -137,6 +159,8 @@ class ImportService:
         self, actor: Actor, project_id: str, request: ImportCreateRequest
     ) -> ImportStartResult:
         self._auth.authorize(actor, project_id, Action.PROPOSE)
+        if request.source_kind == "mcp":
+            self._rate_limit_mcp("save_context", actor, limit=20)
         raw_bytes = len(request.raw_text.encode("utf-8"))
         if raw_bytes > MAX_IMPORT_BYTES:
             raise ContextBridgeError(
@@ -352,6 +376,102 @@ class ImportService:
                 job_row.result_ref = proposal_id
                 job_row.finished_at = now
 
+    # ------------------------------------------------------------------ MCP agent writes (§15.5)
+
+    def update_context_from_agent(
+        self, actor: Actor, project_id: str, request: AgentUpdateRequest
+    ) -> AgentUpdateResult:
+        """The MCP ``update_context`` tool (PLAN §15.5): typed facts, classified through the same
+        §9 ``merge`` an import uses, so an agent cannot overwrite a decision, reopen a done task,
+        or drop a constraint on its own — only a clean AUTO-class addition can auto-apply, and only
+        if the project has opted into ``mcp_auto_apply``."""
+        self._auth.authorize(actor, project_id, Action.PROPOSE)
+        self._rate_limit_mcp("update_context", actor, limit=60)
+        now = self._clock.now()
+        with self._db.transaction() as session:
+            head = SqlContentStore(session).load(project_id)
+            head_row = ContextHeadRepository(session).get(project_id)
+            head_number = head_row.head_number if head_row is not None else 1
+            if request.base_version != head_number:
+                raise ContextBridgeError(
+                    ErrorCode.VERSION_CONFLICT,
+                    f"Context changed since v{request.base_version} (now: v{head_number}). "
+                    f"Call get_recent_changes, then retry update_context with "
+                    f"base_version {head_number}.",
+                )
+            if (
+                request.session_id is not None
+                and AgentSessionRepository(session).get(project_id, request.session_id) is None
+            ):
+                raise ContextBridgeError(
+                    ErrorCode.VALIDATION_ERROR, f"Session {request.session_id!r} does not exist."
+                )
+            extraction = agent_changes_to_extraction(request.changes, head=head)
+            scan = scan_candidates(extraction)
+            agent_session = (
+                AgentSessionRepository(session).get(project_id, request.session_id)
+                if request.session_id
+                else None
+            )
+            mc = MergeContext(
+                session_id=request.session_id,
+                agent=agent_session.agent if agent_session is not None else None,  # type: ignore[arg-type]
+            )
+            changes = merge(head, extraction, mc, scan.flagged_refs)
+            counts = _summarize(changes, [])
+
+            proposal_id = new_id("prp")
+            ProposalRepository(session).add(
+                project_id,
+                Proposal(
+                    id=proposal_id, project_id=project_id, import_id=None,
+                    session_id=request.session_id, source_kind="mcp", base_version=head_number,
+                    extraction=extraction.model_dump(mode="json"),
+                    changes=[change.model_dump(mode="json") for change in changes],
+                    counts=counts.model_dump(mode="json"), status="pending",
+                    applied_version_id=None, decided_by_user_id=None,
+                    created_at=now, decided_at=None, expires_at=now + timedelta(days=14),
+                ),
+            )  # fmt: skip
+        return self.apply_auto_changes(actor, project_id, proposal_id)
+
+    def apply_auto_changes(
+        self, actor: Actor, project_id: str, proposal_id: str
+    ) -> AgentUpdateResult:
+        """PLAN §15.4's ``mcp_auto_apply`` policy: only ``AUTO``-class changes ever auto-apply, and
+        only when the project has opted in. Shared by ``update_context`` (called right after its
+        proposal is created) and the MCP ``save_context`` tool (called by the adapter once the
+        synchronous import pipeline it runs has produced a proposal of its own)."""
+        self._auth.authorize(actor, project_id, Action.PROPOSE)
+        with self._db.transaction() as session:
+            proposal = ProposalRepository(session).get(project_id, proposal_id)
+            if proposal is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, "Proposal not found.")
+            changes = [ProposedChange.model_validate(c) for c in proposal.changes]
+            project = ProjectRepository(session).get(project_id)
+            auto_apply_enabled = bool(project.settings.get("mcp_auto_apply")) if project else False
+            still_pending = proposal.status == "pending"
+
+        pending_review = sum(1 for change in changes if change.cls == "REVIEW")
+        conflicts = sum(1 for change in changes if change.cls == "CONFLICT")
+        auto_ids = [change.id for change in changes if change.cls == "AUTO"]
+
+        new_version: int | None = None
+        auto_applied = 0
+        if still_pending and auto_apply_enabled and auto_ids:
+            result = self.apply_proposal(
+                actor, project_id, proposal_id,
+                ApplyProposalRequest(selected_change_ids=auto_ids),
+                required_action=Action.PROPOSE,
+            )  # fmt: skip
+            new_version = result.version
+            auto_applied = len(auto_ids)
+
+        return AgentUpdateResult(
+            proposal_id=proposal_id, auto_applied=auto_applied, pending_review=pending_review,
+            conflicts=conflicts, new_version=new_version,
+        )  # fmt: skip
+
     # ------------------------------------------------------------------ reads
 
     def get_import(self, actor: Actor, project_id: str, import_id: str) -> ImportView:
@@ -402,9 +522,19 @@ class ImportService:
     # ------------------------------------------------------------------ apply / reject
 
     def apply_proposal(
-        self, actor: Actor, project_id: str, proposal_id: str, request: ApplyProposalRequest
+        self,
+        actor: Actor,
+        project_id: str,
+        proposal_id: str,
+        request: ApplyProposalRequest,
+        *,
+        required_action: Action = Action.WRITE,
     ) -> ApplyResult:
-        self._auth.authorize(actor, project_id, Action.WRITE)
+        """``required_action`` defaults to ``WRITE`` (a human choosing which reviewed changes to
+        apply). ``apply_auto_changes`` passes ``PROPOSE``, and only ever selects change ids it has
+        itself verified are ``AUTO``-class — see ``ContextService.commit``'s own docstring for why
+        that narrow case does not amount to "grant PROPOSE tokens WRITE."""
+        self._auth.authorize(actor, project_id, required_action)
         with self._db.transaction() as session:
             proposal = ProposalRepository(session).get(project_id, proposal_id)
             if proposal is None:
@@ -515,6 +645,7 @@ class ImportService:
             commit = self._context.commit(
                 actor, project_id, base_version=head_number, ops=ops, source_kind="import",
                 session_id=proposal_session_id, message=f"Applied proposal {proposal_id}",
+                required_action=required_action,
             )  # fmt: skip
             result_version, change_summary = commit.version, commit.change_summary
         else:

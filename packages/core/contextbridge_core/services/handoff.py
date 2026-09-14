@@ -12,6 +12,7 @@ from contextbridge_core.domain.handoff import (
     INSTRUCTIONS_VERSION,
     included_item_ids,
     render,
+    select_for_budget,
     validate,
 )
 from contextbridge_core.domain.tokens import estimate_tokens
@@ -27,6 +28,7 @@ from contextbridge_core.infra.db.repositories import (
 from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.canonical import sha256_hex
 from contextbridge_core.schema.handoff import (
+    ContextPreview,
     HandoffCreateRequest,
     HandoffDetail,
     HandoffSummary,
@@ -60,6 +62,7 @@ class HandoffService:
         self, actor: Actor, project_id: str, request: HandoffValidateRequest
     ) -> ValidationResult:
         ctx = self._context.get_context(actor, project_id)
+        repo_linked = bool(self._context.get_project(actor, project_id).repo_path)
         return validate(
             ctx.content,
             pending_proposals=ctx.live.pending_proposals,
@@ -69,6 +72,41 @@ class HandoffService:
             version=ctx.meta.version,
             project_name=ctx.meta.project_name,
             generated_at=self._clock.now(),
+            open_conflicts=ctx.live.open_conflicts,
+            git=ctx.live.git,
+            repo_linked=repo_linked,
+        )
+
+    def render_context(
+        self, actor: Actor, project_id: str, *, target: HandoffTarget, budget_tokens: int | None
+    ) -> ContextPreview:
+        """PLAN §15.5's ``get_project_context`` MCP tool: read-only, so unlike ``create_handoff``
+        this never stores anything, and never blocks on validation warnings — an agent asking for
+        its context should get an answer, not a refusal it can't override with a checkbox."""
+        self._auth.authorize(actor, project_id, Action.READ)
+        ctx = self._context.get_context(actor, project_id)
+        now = self._clock.now()
+        if budget_tokens is not None:
+            selected_content, omitted = select_for_budget(
+                ctx.content, budget_tokens=budget_tokens, target=target, version=ctx.meta.version,
+                project_name=ctx.meta.project_name, generated_at=now,
+                open_conflicts=ctx.live.open_conflicts, git=ctx.live.git,
+            )  # fmt: skip
+        else:
+            selected_content, omitted = ctx.content, {}
+        markdown = render(
+            target, version=ctx.meta.version, project_name=ctx.meta.project_name,
+            generated_at=now, content=selected_content, open_conflicts=ctx.live.open_conflicts,
+            git=ctx.live.git, omitted=omitted,
+        )  # fmt: skip
+        return ContextPreview(
+            target=target,
+            budget_tokens=budget_tokens,
+            content_markdown=markdown,
+            output_token_estimate=TokenEstimate(
+                value=estimate_tokens(markdown), method="heuristic_v1"
+            ),
+            quality_score=ctx.live.quality.score,
         )
 
     def create_handoff(
@@ -76,6 +114,7 @@ class HandoffService:
     ) -> HandoffDetail:
         self._auth.authorize(actor, project_id, Action.PROPOSE)
         ctx = self._context.get_context(actor, project_id)
+        repo_linked = bool(self._context.get_project(actor, project_id).repo_path)
         now = self._clock.now()
 
         result = validate(
@@ -87,6 +126,9 @@ class HandoffService:
             version=ctx.meta.version,
             project_name=ctx.meta.project_name,
             generated_at=now,
+            open_conflicts=ctx.live.open_conflicts,
+            git=ctx.live.git,
+            repo_linked=repo_linked,
         )
         blocking = next(
             (c for c in result.checks if c.severity == "blocking" and not c.passed), None
@@ -103,14 +145,44 @@ class HandoffService:
                 "Set override_warnings=true to create it anyway.",
             )
 
-        markdown = render(
+        full_markdown = render(
             request.target,
             version=ctx.meta.version,
             project_name=ctx.meta.project_name,
             generated_at=now,
             content=ctx.content,
+            open_conflicts=ctx.live.open_conflicts,
+            git=ctx.live.git,
         )
-        item_ids = included_item_ids(ctx.content)
+        full_context_tokens = estimate_tokens(full_markdown)
+
+        if request.budget_tokens is not None:
+            # PLAN §12.4: mandatory items (plus the fixed header, conflicts and Git warnings) are
+            # always kept; the rest is filled greedily until the budget runs out.
+            selected_content, omitted = select_for_budget(
+                ctx.content,
+                budget_tokens=request.budget_tokens,
+                target=request.target,
+                version=ctx.meta.version,
+                project_name=ctx.meta.project_name,
+                generated_at=now,
+                open_conflicts=ctx.live.open_conflicts,
+                git=ctx.live.git,
+            )
+            markdown = render(
+                request.target,
+                version=ctx.meta.version,
+                project_name=ctx.meta.project_name,
+                generated_at=now,
+                content=selected_content,
+                open_conflicts=ctx.live.open_conflicts,
+                git=ctx.live.git,
+                omitted=omitted,
+            )
+        else:
+            selected_content, omitted, markdown = ctx.content, {}, full_markdown
+
+        item_ids = included_item_ids(selected_content)
         output_tokens = estimate_tokens(markdown)
         source_tokens = self._source_token_estimate(project_id)
 
@@ -124,7 +196,7 @@ class HandoffService:
             target=request.target,
             budget_tokens=request.budget_tokens,
             included_item_ids=item_ids,
-            omitted={},
+            omitted=omitted,
             instructions_version=INSTRUCTIONS_VERSION,
             rendered_markdown_sha256=sha256_hex(markdown),
         )
@@ -158,11 +230,9 @@ class HandoffService:
                 package=package.model_dump(mode="json"),
                 source_token_estimate=source_tokens,
                 output_token_estimate=output_tokens,
-                full_context_token_estimate=output_tokens,
+                full_context_token_estimate=full_context_tokens,
                 token_method="heuristic_v1",
-                # Phase 12 (§13) computes a real quality score; 0 is a placeholder, matching
-                # ContextVersion.context_quality's own placeholder until then.
-                quality_score=0,
+                quality_score=ctx.live.quality.score,
                 validation=[check.model_dump(mode="json") for check in result.checks],
                 warnings_overridden=request.override_warnings,
                 created_by_user_id=actor.user_id,

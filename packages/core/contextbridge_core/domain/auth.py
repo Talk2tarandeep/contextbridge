@@ -33,6 +33,30 @@ class LoginLinkRecord:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class ApiTokenRecord:
+    """A project-scoped (MCP) or unscoped (CLI/other) API token (PLAN §6.4, §15.4, §18.4)."""
+
+    id: str
+    user_id: str
+    name: str
+    prefix: str
+    token_hash: str
+    client_kind: str
+    scope_project_id: str | None
+    permission: str
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+
+
+def is_token_usable(token: ApiTokenRecord, now: datetime) -> bool:
+    if token.revoked_at is not None:
+        return False
+    return token.expires_at is None or token.expires_at > now
+
+
 def is_locked(user: UserRecord, now: datetime) -> bool:
     return user.locked_until is not None and user.locked_until > now
 

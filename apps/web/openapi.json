@@ -346,7 +346,7 @@
       },
       "ChangesSince": {
         "additionalProperties": false,
-        "description": "PLAN \u00a710.5. ``conflicts`` and ``git_findings`` are stubs until Phase 11 and Phase 10\nrespectively \u2014 the same forward-compatible-empty pattern as ``LiveState`` (PLAN \u00a77.5).",
+        "description": "PLAN \u00a710.5: \"what changed while I was gone?\" Conflicts and Git findings are read from\n``GET /context``'s ``live`` (PLAN \u00a77.5) rather than duplicated onto this response.",
         "properties": {
           "diff": {
             "$ref": "#/components/schemas/ContextDiff"
@@ -2827,6 +2827,20 @@
         "title": "LiveState",
         "type": "object"
       },
+      "McpAutoApplyUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "McpAutoApplyUpdate",
+        "type": "object"
+      },
       "MergeCounts": {
         "additionalProperties": false,
         "properties": {
@@ -4507,6 +4521,87 @@
         "title": "TextField",
         "type": "object"
       },
+      "TokenCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_kind": {
+            "default": "other",
+            "enum": [
+              "cli",
+              "mcp",
+              "other"
+            ],
+            "title": "Client Kind",
+            "type": "string"
+          },
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permission": {
+            "default": "read",
+            "enum": [
+              "read",
+              "propose",
+              "write",
+              "admin"
+            ],
+            "title": "Permission",
+            "type": "string"
+          },
+          "scope_project_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Project Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TokenCreateRequest",
+        "type": "object"
+      },
+      "TokenCreated": {
+        "additionalProperties": false,
+        "description": "The raw token is only ever returned here, once, at creation time.",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/TokenSummary"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "summary"
+        ],
+        "title": "TokenCreated",
+        "type": "object"
+      },
       "TokenEstimate": {
         "additionalProperties": false,
         "description": "Token counts are always labelled estimates (ADR-011).",
@@ -4537,6 +4632,104 @@
           "method"
         ],
         "title": "TokenEstimate",
+        "type": "object"
+      },
+      "TokenSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "client_kind": {
+            "enum": [
+              "cli",
+              "mcp",
+              "other"
+            ],
+            "title": "Client Kind",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permission": {
+            "enum": [
+              "read",
+              "propose",
+              "write",
+              "admin"
+            ],
+            "title": "Permission",
+            "type": "string"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scope_project_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Project Id"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "client_kind",
+          "permission",
+          "created_at"
+        ],
+        "title": "TokenSummary",
         "type": "object"
       },
       "UnarchiveItem": {
@@ -4694,6 +4887,8 @@
               "FAILURES_CAPTURED",
               "NO_UNRESOLVED_CONFLICTS",
               "NO_PENDING_PROPOSALS",
+              "GIT_SYNCED",
+              "GIT_FINDINGS",
               "BUDGET_FITS_MANDATORY"
             ],
             "title": "Id",
@@ -5120,6 +5315,105 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/tokens": {
+      "get": {
+        "operationId": "list_tokens_api_v1_auth_tokens_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TokenSummary"
+                  },
+                  "title": "Response List Tokens Api V1 Auth Tokens Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Tokens",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "create_token_api_v1_auth_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/tokens/{token_id}": {
+      "delete": {
+        "operationId": "revoke_token_api_v1_auth_tokens__token_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Token",
         "tags": [
           "auth"
         ]
@@ -6799,6 +7093,58 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/mcp-auto-apply": {
+      "patch": {
+        "operationId": "set_mcp_auto_apply_api_v1_projects__project_id__mcp_auto_apply_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpAutoApplyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Mcp Auto Apply",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/notes": {
       "get": {
         "operationId": "list_notes_api_v1_projects__project_id__notes_get",
@@ -7145,6 +7491,48 @@
         "summary": "Reject Proposal",
         "tags": [
           "imports"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/quality": {
+      "get": {
+        "operationId": "get_quality_api_v1_projects__project_id__quality_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Quality",
+        "tags": [
+          "context"
         ]
       }
     },

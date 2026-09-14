@@ -13,6 +13,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 LOGIN_CODE_PREFIX: Final = "cbl_"
+API_TOKEN_PREFIX: Final = "cbt_"
 JWT_ALGORITHM: Final = "HS256"
 JWT_ISSUER: Final = "contextbridge"
 SECRET_FILE: Final = "secret"
@@ -46,6 +47,11 @@ def new_login_code() -> str:
 
 def new_session_id() -> str:
     return secrets.token_urlsafe(16)
+
+
+def new_api_token() -> str:
+    """256 bits of randomness; the prefix lets the log redactor recognize it (PLAN §18.5)."""
+    return API_TOKEN_PREFIX + secrets.token_urlsafe(32)
 
 
 def encode_session(

@@ -13,6 +13,8 @@ from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.infra.security import load_or_create_secret
 from contextbridge_core.local import LocalContextBridge, migrate_database
 from contextbridge_core.schema.auth import Actor, RequestContext
+from contextbridge_core.schema.project import ProjectCreateRequest
+from contextbridge_core.schema.tokens import TokenCreateRequest
 from contextbridge_core.settings import CoreSettings
 from tests.db import factories
 from tests.helpers import ManualClock
@@ -189,6 +191,144 @@ def test_authorize_hides_projects_and_enforces_roles(bridge: LocalContextBridge)
     with pytest.raises(ContextBridgeError) as out_of_scope:
         bridge.auth.authorize(scoped, other, Action.READ)
     assert code_of(out_of_scope) is ErrorCode.NOT_FOUND  # scoped tokens cannot see other projects
+
+
+# ------------------------------------------------------------------ API tokens
+
+
+def owner_actor(bridge: LocalContextBridge) -> Actor:
+    owner = bridge.ensure_local_owner()
+    return Actor(kind="user", user_id=owner.id)
+
+
+def test_creating_a_token_returns_it_once_and_lists_only_the_prefix(
+    bridge: LocalContextBridge,
+) -> None:
+    actor = owner_actor(bridge)
+    created = bridge.create_token(actor, TokenCreateRequest(name="My CLI", client_kind="cli"))
+    assert created.token.startswith("cbt_")
+    assert created.summary.prefix == created.token[:12]
+
+    (listed,) = bridge.list_tokens(actor)
+    assert listed.id == created.summary.id
+    assert listed.name == "My CLI"
+    assert listed.revoked_at is None
+
+
+def test_mcp_tokens_must_be_scoped_and_read_or_propose(bridge: LocalContextBridge) -> None:
+    actor = owner_actor(bridge)
+    (project,) = new_projects(bridge, 1)
+    bridge.memberships.set_role(project, actor.user_id, "owner")
+
+    with pytest.raises(ValidationError):
+        TokenCreateRequest(name="No scope", client_kind="mcp")
+    with pytest.raises(ValidationError):
+        TokenCreateRequest(
+            name="Too privileged",
+            client_kind="mcp",
+            scope_project_id=project,
+            permission="write",
+        )
+
+    created = bridge.create_token(
+        actor,
+        TokenCreateRequest(
+            name="Claude Code", client_kind="mcp", scope_project_id=project, permission="read"
+        ),
+    )
+    assert created.summary.scope_project_id == project
+
+
+def test_scoping_a_token_to_a_project_you_are_not_a_member_of_is_refused(
+    bridge: LocalContextBridge,
+) -> None:
+    actor = owner_actor(bridge)
+    (project,) = new_projects(bridge, 1)  # no membership granted
+    with pytest.raises(ContextBridgeError) as error:
+        bridge.create_token(
+            actor,
+            TokenCreateRequest(
+                name="Stray", client_kind="mcp", scope_project_id=project, permission="read"
+            ),
+        )
+    assert code_of(error) is ErrorCode.NOT_FOUND
+
+
+def test_authenticate_token_resolves_scope_and_permission(bridge: LocalContextBridge) -> None:
+    actor = owner_actor(bridge)
+    (project,) = new_projects(bridge, 1)
+    bridge.memberships.set_role(project, actor.user_id, "owner")
+    created = bridge.create_token(
+        actor,
+        TokenCreateRequest(
+            name="Claude Code", client_kind="mcp", scope_project_id=project, permission="propose"
+        ),
+    )
+
+    resolved = bridge.authenticate_token(created.token)
+    assert resolved.kind == "token"
+    assert resolved.user_id == actor.user_id
+    assert resolved.scope_project_id == project
+    assert resolved.token_permission == "propose"
+
+    bridge.auth.authorize(resolved, project, Action.PROPOSE)
+    with pytest.raises(ContextBridgeError) as denied:
+        bridge.auth.authorize(resolved, project, Action.WRITE)
+    assert code_of(denied) is ErrorCode.PERMISSION_DENIED
+
+
+def test_revoked_and_expired_tokens_are_rejected(
+    bridge: LocalContextBridge, clock: ManualClock
+) -> None:
+    actor = owner_actor(bridge)
+    created = bridge.create_token(actor, TokenCreateRequest(name="CLI", client_kind="cli"))
+    expiring = bridge.create_token(
+        actor, TokenCreateRequest(name="Short-lived", client_kind="cli", expires_in_days=1)
+    )
+
+    bridge.revoke_token(actor, created.summary.id)
+    with pytest.raises(ContextBridgeError) as revoked:
+        bridge.authenticate_token(created.token)
+    assert code_of(revoked) is ErrorCode.UNAUTHENTICATED
+
+    clock.advance(days=1, seconds=1)
+    with pytest.raises(ContextBridgeError) as expired:
+        bridge.authenticate_token(expiring.token)
+    assert code_of(expired) is ErrorCode.UNAUTHENTICATED
+
+
+@pytest.mark.parametrize("bad", ["", "nope", "cbt_" + "x" * 200, "cbt_unknownunknownunknown"])
+def test_malformed_or_unknown_tokens_are_rejected(bridge: LocalContextBridge, bad: str) -> None:
+    with pytest.raises(ContextBridgeError) as error:
+        bridge.authenticate_token(bad)
+    assert code_of(error) is ErrorCode.UNAUTHENTICATED
+
+
+def test_a_user_cannot_revoke_someone_elses_token(bridge: LocalContextBridge) -> None:
+    owner = owner_actor(bridge)
+    created = bridge.create_token(owner, TokenCreateRequest(name="CLI", client_kind="cli"))
+    other = bridge.create_user(email="dev@example.com", password=PASSWORD, display_name="Dev")
+    other_actor = Actor(kind="user", user_id=other.id)
+
+    with pytest.raises(ContextBridgeError) as error:
+        bridge.revoke_token(other_actor, created.summary.id)
+    assert code_of(error) is ErrorCode.NOT_FOUND
+    # untouched: the owner's own token still works
+    assert bridge.authenticate_token(created.token).token_id == created.summary.id
+
+
+# ------------------------------------------------------------------ project slug resolution
+
+
+def test_resolve_project_by_slug_finds_the_local_owners_project(
+    bridge: LocalContextBridge,
+) -> None:
+    actor = owner_actor(bridge)
+    created = bridge.create_project(
+        actor, ProjectCreateRequest(name="SentinelPay", slug="sentinelpay")
+    )
+    assert bridge.resolve_project_by_slug("sentinelpay") == created.id
+    assert bridge.resolve_project_by_slug("no-such-slug") is None
 
 
 # ------------------------------------------------------------------ settings and secrets

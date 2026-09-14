@@ -18,6 +18,11 @@ from contextbridge_core.domain.authz import Action
 from contextbridge_core.domain.diff import diff as diff_content
 from contextbridge_core.domain.diff import ops_from_diff, summarize_changes
 from contextbridge_core.domain.ops import OpContext, apply_ops
+from contextbridge_core.domain.quality import (
+    STALE_PROPOSAL_AFTER,
+    compute_content_score,
+    compute_quality,
+)
 from contextbridge_core.domain.tokens import estimate_tokens
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.ids import new_id
@@ -40,6 +45,7 @@ from contextbridge_core.infra.db.repositories import (
     MembershipRepository,
     ProjectRepository,
     ProposalRepository,
+    UserRepository,
 )
 from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.canonical import canonical_json, content_hash
@@ -164,6 +170,33 @@ class ContextService:
                 summaries.append(self._to_project_summary(project, head_number=head_number))
         return summaries
 
+    def set_mcp_auto_apply(self, actor: Actor, project_id: str, enabled: bool) -> ProjectSummary:
+        """PLAN §15.4: whether a clean AUTO-class ``update_context``/``save_context`` change
+        auto-applies, or every MCP write sits as a pending proposal for a human to review. Off by
+        default (S2: deny by default) — an owner opts a project in explicitly."""
+        self._auth.authorize(actor, project_id, Action.ADMIN)
+        with self._db.transaction() as session:
+            project = ProjectRepository(session).get(project_id)
+            if project is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, "Project not found.")
+            project.settings = {**project.settings, "mcp_auto_apply": enabled}
+            head = ContextHeadRepository(session).get(project_id)
+            head_number = head.head_number if head is not None else 1
+        return self._to_project_summary(project, head_number=head_number)
+
+    def resolve_project_by_slug(self, slug: str) -> str | None:
+        """PLAN §15.3: turn ``--project <slug>`` into a project id at MCP startup, before there is
+        a token to authenticate with. Local mode only, matching stdio MCP's own scope (ADR-009) —
+        the local DB is already on the caller's machine, so this carries no new trust boundary
+        (§15.9's own "honest limit" note). Looks up the single local owner's projects only; there
+        is nothing else to search in local mode."""
+        with self._db.transaction() as session:
+            owner = UserRepository(session).get_local_owner()
+            if owner is None:
+                return None
+            project = ProjectRepository(session).get_by_slug(owner.id, slug)
+            return project.id if project is not None else None
+
     def _to_project_summary(self, project: Project, *, head_number: int) -> ProjectSummary:
         return ProjectSummary(
             id=project.id,
@@ -194,7 +227,7 @@ class ContextService:
                     ErrorCode.INTERNAL_ERROR, f"Project {project_id} is missing its head version."
                 )
             session_rows = AgentSessionRepository(session).list_all(project_id)
-            pending_proposals = ProposalRepository(session).count_pending(project_id)
+            pending_proposal_rows = ProposalRepository(session).list_pending(project_id)
             conflict_rows = ConflictRepository(session).list_by_status(project_id, "unresolved")
 
         sessions_by_id = {row.id: row for row in session_rows}
@@ -206,6 +239,10 @@ class ContextService:
         # most recently created session.
         last_agent = cast(AgentKind, session_rows[-1].agent) if session_rows else None
         now = self._clock.now()
+        git_state = compute_git_state(self._db, project_id, content, now)
+        has_stale_pending_proposal = any(
+            now - row.created_at > STALE_PROPOSAL_AFTER for row in pending_proposal_rows
+        )
         live = LiveState(
             # A real "what am I working on" signal only when there's exactly one candidate;
             # ambiguity resolution (or a human picking one) is a later phase's concern.
@@ -213,14 +250,25 @@ class ContextService:
             sessions=summaries,
             last_agent=last_agent,
             open_conflicts=open_conflicts,
-            pending_proposals=pending_proposals,
-            git=compute_git_state(self._db, project_id, content, now),
-            quality=QualityReport(
-                score=0, content_score=0, penalty=0, dimensions=[]
-            ),  # Phase 12 (§13)
+            pending_proposals=len(pending_proposal_rows),
+            git=git_state,
+            quality=compute_quality(
+                content,
+                git=git_state,
+                unresolved_conflicts=len(conflict_rows),
+                has_stale_pending_proposal=has_stale_pending_proposal,
+                session_count=len(session_rows),
+                now=now,
+            ),
             computed_at=now,
         )
         return ProjectContext(meta=meta, content=content, live=live)
+
+    def get_quality(self, actor: Actor, project_id: str) -> QualityReport:
+        """``GET /projects/{pid}/quality`` (PLAN §14.1): the same live report ``get_context``
+        computes, on its own so a caller that only wants the score doesn't have to fetch and
+        validate the whole content payload."""
+        return self.get_context(actor, project_id).live.quality
 
     def commit(
         self,
@@ -233,10 +281,18 @@ class ContextService:
         source_kind: SourceKind = "manual",
         session_id: str | None = None,
         agent: AgentKind | None = None,
+        required_action: Action = Action.WRITE,
     ) -> CommitResult:
         """The §10.2 commit protocol. Runs in one transaction; ``lock_head`` takes the row lock
-        (Postgres) or relies on the SQLite write transaction already being exclusive."""
-        self._auth.authorize(actor, project_id, Action.WRITE)
+        (Postgres) or relies on the SQLite write transaction already being exclusive.
+
+        ``required_action`` defaults to ``WRITE`` (a human or agent choosing to apply arbitrary
+        ops). ``ImportService.apply_auto_changes`` passes ``PROPOSE`` for its one narrow case: a
+        system-classified, ``AUTO``-class-only op list that a project owner has already
+        pre-authorized in full by turning ``mcp_auto_apply`` on (itself an ``ADMIN``-gated
+        setting) — the caller never chooses the ops, so this is not "grant PROPOSE tokens WRITE."
+        """
+        self._auth.authorize(actor, project_id, required_action)
         now = self._clock.now()
         with self._db.transaction() as session:
             if (
@@ -362,8 +418,8 @@ class ContextService:
         )  # fmt: skip
 
     def changes_since(self, actor: Actor, project_id: str, since_version: int) -> ChangesSince:
-        """PLAN §10.5: "what changed while I was gone?" Conflicts and Git findings are stubs
-        until Phase 11 and Phase 10, matching ``LiveState``'s own forward-compatible stubs."""
+        """PLAN §10.5: "what changed while I was gone?" ``get_context``'s ``live`` carries
+        conflicts and Git findings; this response is the content diff plus sessions only."""
         self._auth.authorize(actor, project_id, Action.READ)
         with self._db.transaction() as session:
             since = ContextVersionRepository(session).get(project_id, since_version)
@@ -405,6 +461,8 @@ class ContextService:
         version_id = new_id("ver")
         token_estimate = estimate_tokens(canonical_json(content))
         latest_snapshot = GitSnapshotRepository(session).get_latest(project_id)
+        session_count = len(AgentSessionRepository(session).list_all(project_id))
+        content_quality = compute_content_score(content, now, session_count)
         ContextVersionRepository(session).add(
             project_id,
             ContextVersion(
@@ -421,9 +479,7 @@ class ContextService:
                 proposal_id=None,
                 actor_user_id=actor.user_id if actor.kind == "user" else None,
                 actor_token_id=actor.token_id,
-                # PLAN §13 (Phase 12) computes a real quality score; PLAN §12.6 (Phase 12) adds the
-                # handoff-specific budget estimator. Both are placeholders until then.
-                context_quality=0,
+                context_quality=content_quality,
                 token_estimate=token_estimate,
                 token_method="heuristic_v1",
                 # The most recently synced HEAD, if any — "what commit was this saved against."

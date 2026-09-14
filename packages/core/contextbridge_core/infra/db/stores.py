@@ -10,9 +10,10 @@ from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 
-from contextbridge_core.domain.auth import LoginLinkRecord, UserRecord
+from contextbridge_core.domain.auth import ApiTokenRecord, LoginLinkRecord, UserRecord
 from contextbridge_core.infra.db.engine import Database
 from contextbridge_core.infra.db.repositories import (
+    ApiTokenRepository,
     LoginLinkRepository,
     MembershipRepository,
     UserRepository,
@@ -60,6 +61,35 @@ class SqlLoginLinkStore:
     def consume(self, code_hash: str, now: datetime) -> LoginLinkRecord | None:
         with self._db.transaction() as session:
             return LoginLinkRepository(session).consume(code_hash, now)
+
+
+class SqlApiTokenStore:
+    def __init__(self, database: Database) -> None:
+        self._db = database
+
+    def add(self, token: ApiTokenRecord) -> None:
+        with self._db.transaction() as session:
+            ApiTokenRepository(session).add(token)
+
+    def get_by_hash(self, token_hash: str) -> ApiTokenRecord | None:
+        with self._db.transaction() as session:
+            return ApiTokenRepository(session).get_by_hash(token_hash)
+
+    def get(self, token_id: str) -> ApiTokenRecord | None:
+        with self._db.transaction() as session:
+            return ApiTokenRepository(session).get(token_id)
+
+    def list_for_user(self, user_id: str) -> list[ApiTokenRecord]:
+        with self._db.transaction() as session:
+            return ApiTokenRepository(session).list_for_user(user_id)
+
+    def touch_last_used(self, token_id: str, now: datetime) -> None:
+        with self._db.transaction() as session:
+            ApiTokenRepository(session).touch_last_used(token_id, now)
+
+    def revoke(self, token_id: str, now: datetime) -> bool:
+        with self._db.transaction() as session:
+            return ApiTokenRepository(session).revoke(token_id, now)
 
 
 class SqlMembershipStore:

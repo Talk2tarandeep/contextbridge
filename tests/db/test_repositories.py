@@ -22,10 +22,10 @@ from contextbridge_core.settings import CoreSettings
 from tests.db import factories as f
 from tests.db.factories import NOW, insert, seed_project
 
-# Users and sign-in links belong to a person, not to a project.
-GLOBAL_REPOSITORIES = {"UserRepository", "LoginLinkRepository"}
+# Users, sign-in links and API tokens belong to a person, not to a project.
+GLOBAL_REPOSITORIES = {"UserRepository", "LoginLinkRepository", "ApiTokenRepository"}
 # Discovering which projects an owner has cannot be scoped by a project_id — that's the query.
-PROJECT_ID_EXEMPT_METHODS = {"ProjectRepository.list_for_owner"}
+PROJECT_ID_EXEMPT_METHODS = {"ProjectRepository.list_for_owner", "ProjectRepository.get_by_slug"}
 PASSWORD = "correct horse battery staple"
 
 

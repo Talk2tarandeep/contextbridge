@@ -8,10 +8,14 @@ from contextbridge_core.domain.handoff import (
     included_item_ids,
     mandatory_item_ids,
     render,
+    select_for_budget,
     validate,
 )
 from contextbridge_core.domain.ops import OpContext, apply_ops
+from contextbridge_core.domain.tokens import estimate_tokens
+from contextbridge_core.ids import new_id
 from contextbridge_core.schema.content import ContextContent
+from contextbridge_core.schema.live import ConflictSummary, GitFinding, GitStateSummary
 from contextbridge_core.schema.ops import AddItem, SetDocument
 
 NOW = datetime(2026, 9, 13, 12, 0, tzinfo=UTC)
@@ -213,3 +217,147 @@ def test_validate_does_not_check_budget_when_none_given() -> None:
     )  # fmt: skip
     assert all(c.id != "BUDGET_FITS_MANDATORY" for c in result.checks)
     assert result.minimum_budget_tokens is None
+
+
+def test_validate_reports_open_conflicts() -> None:
+    conflict = ConflictSummary(
+        id=new_id("cfl"),
+        kind="decision_value",
+        entity_type="decisions",
+        entity_key="database.primary",
+        existing_value={"value_norm": "postgresql"},
+        incoming_value={"value_norm": "mongodb"},
+        detected_at_version=2,
+    )
+    result = validate(
+        ContextContent(), pending_proposals=0, session_count=5, budget_tokens=None,
+        target="claude", version=1, project_name="P", generated_at=NOW, open_conflicts=[conflict],
+    )  # fmt: skip
+    check = next(c for c in result.checks if c.id == "NO_UNRESOLVED_CONFLICTS")
+    assert not check.passed
+    assert "1" in check.message
+    assert result.has_warnings
+
+
+def test_validate_skips_git_checks_when_no_repo_is_linked() -> None:
+    result = validate(
+        ContextContent(), pending_proposals=0, session_count=5, budget_tokens=None,
+        target="claude", version=1, project_name="P", generated_at=NOW, repo_linked=False,
+    )  # fmt: skip
+    assert all(c.id not in ("GIT_SYNCED", "GIT_FINDINGS") for c in result.checks)
+
+
+def test_validate_warns_when_a_linked_repo_has_never_been_synced() -> None:
+    result = validate(
+        ContextContent(), pending_proposals=0, session_count=5, budget_tokens=None,
+        target="claude", version=1, project_name="P", generated_at=NOW, repo_linked=True, git=None,
+    )  # fmt: skip
+    check = next(c for c in result.checks if c.id == "GIT_SYNCED")
+    assert not check.passed
+    assert all(c.id != "GIT_FINDINGS" for c in result.checks)  # nothing to evaluate yet
+
+
+def test_validate_reports_git_warning_findings() -> None:
+    git = GitStateSummary(
+        snapshot_id=new_id("gsn"),
+        taken_at=NOW,
+        origin="server",
+        findings=[
+            GitFinding(code="BRANCH_CHANGED", severity="warning", message="Branch changed."),
+        ],
+    )
+    result = validate(
+        ContextContent(), pending_proposals=0, session_count=5, budget_tokens=None,
+        target="claude", version=1, project_name="P", generated_at=NOW, repo_linked=True, git=git,
+    )  # fmt: skip
+    synced = next(c for c in result.checks if c.id == "GIT_SYNCED")
+    assert synced.passed
+    findings_check = next(c for c in result.checks if c.id == "GIT_FINDINGS")
+    assert not findings_check.passed
+    assert "Branch changed." in findings_check.message
+
+
+# ------------------------------------------------------------------ select_for_budget (PLAN §12.4)
+
+
+def _content_with_many_pending_tasks(n: int) -> ContextContent:
+    content = ContextContent()
+    ops = [
+        AddItem(section="tasks", fields={"title": "The mandatory active task", "status": "active"})
+    ]
+    ops += [
+        AddItem(
+            section="tasks",
+            fields={
+                "title": f"Pending task number {i} with a moderately long descriptive title",
+                "status": "pending",
+            },
+        )
+        for i in range(n)
+    ]
+    ops.append(
+        AddItem(
+            section="failed_attempts",
+            fields={"attempt": "A bad idea", "outcome": "rejected", "do_not_repeat": True},
+        )
+    )
+    return apply_ops(content, ops, ctx(2))
+
+
+def test_select_for_budget_keeps_mandatory_items_and_counts_omissions() -> None:
+    content = _content_with_many_pending_tasks(80)
+    active_task = next(task for task in content.tasks if task.status == "active")
+    (failure,) = content.failed_attempts
+
+    selected, omitted = select_for_budget(
+        content, budget_tokens=500, target="claude", version=2, project_name="P",
+        generated_at=NOW, open_conflicts=(), git=None,
+    )  # fmt: skip
+
+    included_ids = {item.id for item in selected.iter_items()}
+    assert active_task.id in included_ids
+    assert failure.id in included_ids
+    assert omitted.get("tasks", 0) > 0
+    # every included non-mandatory pending task plus the two mandatory items should be present
+    assert len(selected.tasks) < len(content.tasks)
+
+    rendered = render(
+        "claude", version=2, project_name="P", generated_at=NOW, content=selected, omitted=omitted
+    )
+    assert estimate_tokens(rendered) <= 500 * 1.05
+
+
+def test_budgets_of_2k_4k_8k_always_fit_with_mandatory_items_present() -> None:
+    content = _content_with_many_pending_tasks(400)
+    active_task = next(task for task in content.tasks if task.status == "active")
+    (failure,) = content.failed_attempts
+
+    for budget in (2000, 4000, 8000):
+        selected, omitted = select_for_budget(
+            content, budget_tokens=budget, target="claude", version=2, project_name="P",
+            generated_at=NOW, open_conflicts=(), git=None,
+        )  # fmt: skip
+        included_ids = {item.id for item in selected.iter_items()}
+        assert active_task.id in included_ids
+        assert failure.id in included_ids
+
+        rendered = render(
+            "claude",
+            version=2,
+            project_name="P",
+            generated_at=NOW,
+            content=selected,
+            omitted=omitted,
+        )
+        assert estimate_tokens(rendered) <= budget * 1.05
+
+
+def test_omitted_items_are_never_double_counted_against_the_mandatory_set() -> None:
+    content = _content_with_many_pending_tasks(10)
+    selected, omitted = select_for_budget(
+        content, budget_tokens=1, target="claude", version=2, project_name="P",
+        generated_at=NOW, open_conflicts=(), git=None,
+    )  # fmt: skip
+    # a budget of 1 token still can't drop mandatory items, but every pending task is omitted.
+    assert omitted["tasks"] == 10
+    assert len(selected.tasks) == 1  # only the mandatory active task survives

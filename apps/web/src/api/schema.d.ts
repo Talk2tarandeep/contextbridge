@@ -93,6 +93,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tokens */
+        get: operations["list_tokens_api_v1_auth_tokens_get"];
+        put?: never;
+        /** Create Token */
+        post: operations["create_token_api_v1_auth_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Token */
+        delete: operations["revoke_token_api_v1_auth_tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -559,6 +594,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/mcp-auto-apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set Mcp Auto Apply */
+        patch: operations["set_mcp_auto_apply_api_v1_projects__project_id__mcp_auto_apply_patch"];
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/notes": {
         parameters: {
             query?: never;
@@ -639,6 +691,23 @@ export interface paths {
         put?: never;
         /** Reject Proposal */
         post: operations["reject_proposal_api_v1_projects__project_id__proposals__proposal_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Quality */
+        get: operations["get_quality_api_v1_projects__project_id__quality_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -931,8 +1000,8 @@ export interface components {
         };
         /**
          * ChangesSince
-         * @description PLAN §10.5. ``conflicts`` and ``git_findings`` are stubs until Phase 11 and Phase 10
-         *     respectively — the same forward-compatible-empty pattern as ``LiveState`` (PLAN §7.5).
+         * @description PLAN §10.5: "what changed while I was gone?" Conflicts and Git findings are read from
+         *     ``GET /context``'s ``live`` (PLAN §7.5) rather than duplicated onto this response.
          */
         ChangesSince: {
             diff: components["schemas"]["ContextDiff"];
@@ -1700,6 +1769,11 @@ export interface components {
             /** Sessions */
             sessions?: components["schemas"]["SessionSummary"][];
         };
+        /** McpAutoApplyUpdate */
+        McpAutoApplyUpdate: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** MergeCounts */
         MergeCounts: {
             /**
@@ -2288,6 +2362,36 @@ export interface components {
              */
             text: string;
         };
+        /** TokenCreateRequest */
+        TokenCreateRequest: {
+            /**
+             * Client Kind
+             * @default other
+             * @enum {string}
+             */
+            client_kind: "cli" | "mcp" | "other";
+            /** Expires In Days */
+            expires_in_days?: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Permission
+             * @default read
+             * @enum {string}
+             */
+            permission: "read" | "propose" | "write" | "admin";
+            /** Scope Project Id */
+            scope_project_id?: string | null;
+        };
+        /**
+         * TokenCreated
+         * @description The raw token is only ever returned here, once, at creation time.
+         */
+        TokenCreated: {
+            summary: components["schemas"]["TokenSummary"];
+            /** Token */
+            token: string;
+        };
         /**
          * TokenEstimate
          * @description Token counts are always labelled estimates (ADR-011).
@@ -2306,6 +2410,35 @@ export interface components {
             method: "heuristic_v1" | "tiktoken_cl100k" | "anthropic_count_tokens";
             /** Value */
             value: number;
+        };
+        /** TokenSummary */
+        TokenSummary: {
+            /**
+             * Client Kind
+             * @enum {string}
+             */
+            client_kind: "cli" | "mcp" | "other";
+            /** Created At */
+            created_at: string;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Id */
+            id: string;
+            /** Last Used At */
+            last_used_at?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Permission
+             * @enum {string}
+             */
+            permission: "read" | "propose" | "write" | "admin";
+            /** Prefix */
+            prefix: string;
+            /** Revoked At */
+            revoked_at?: string | null;
+            /** Scope Project Id */
+            scope_project_id?: string | null;
         };
         /**
          * UnarchiveItem
@@ -2371,7 +2504,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "GOAL_PRESENT" | "CURRENT_TASK_PRESENT" | "NEXT_ACTION_PRESENT" | "DECISIONS_HAVE_REASONS" | "FAILURES_CAPTURED" | "NO_UNRESOLVED_CONFLICTS" | "NO_PENDING_PROPOSALS" | "BUDGET_FITS_MANDATORY";
+            id: "GOAL_PRESENT" | "CURRENT_TASK_PRESENT" | "NEXT_ACTION_PRESENT" | "DECISIONS_HAVE_REASONS" | "FAILURES_CAPTURED" | "NO_UNRESOLVED_CONFLICTS" | "NO_PENDING_PROPOSALS" | "GIT_SYNCED" | "GIT_FINDINGS" | "BUDGET_FITS_MANDATORY";
             /** Message */
             message: string;
             /** Passed */
@@ -2584,6 +2717,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserInfo"];
+                };
+            };
+        };
+    };
+    list_tokens_api_v1_auth_tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenSummary"][];
+                };
+            };
+        };
+    };
+    create_token_api_v1_auth_tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_token_api_v1_auth_tokens__token_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3699,6 +3914,41 @@ export interface operations {
             };
         };
     };
+    set_mcp_auto_apply_api_v1_projects__project_id__mcp_auto_apply_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpAutoApplyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_notes_api_v1_projects__project_id__notes_get: {
         parameters: {
             query?: {
@@ -3896,6 +4146,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_quality_api_v1_projects__project_id__quality_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityReport"];
+                };
             };
             /** @description Validation Error */
             422: {

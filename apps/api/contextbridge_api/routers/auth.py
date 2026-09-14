@@ -13,6 +13,7 @@ from contextbridge_api.deps import ActorDep, ContextDep, PortDep, SettingsDep
 from contextbridge_api.headers import SESSION_COOKIE
 from contextbridge_api.settings import ApiSettings
 from contextbridge_core.schema.auth import SessionIssued, UserInfo
+from contextbridge_core.schema.tokens import TokenCreated, TokenCreateRequest, TokenSummary
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -83,3 +84,18 @@ def logout(response: Response, settings: SettingsDep) -> None:
 @router.get("/me")
 def me(actor: ActorDep, port: PortDep) -> UserInfo:
     return port.get_me(actor)
+
+
+@router.get("/tokens")
+def list_tokens(actor: ActorDep, port: PortDep) -> list[TokenSummary]:
+    return port.list_tokens(actor)
+
+
+@router.post("/tokens", status_code=201)
+def create_token(body: TokenCreateRequest, actor: ActorDep, port: PortDep) -> TokenCreated:
+    return port.create_token(actor, body)
+
+
+@router.delete("/tokens/{token_id}", status_code=204)
+def revoke_token(token_id: str, actor: ActorDep, port: PortDep) -> None:
+    port.revoke_token(actor, token_id)

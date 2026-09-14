@@ -5,27 +5,31 @@ project exists.
 """
 
 from datetime import timedelta
-from typing import Final
+from typing import Final, cast
 
 import structlog
 
 from contextbridge_core.domain.auth import (
+    ApiTokenRecord,
     LoginLinkRecord,
     UserRecord,
     after_failed_login,
     after_successful_login,
     is_locked,
+    is_token_usable,
     password_problem,
 )
 from contextbridge_core.domain.authz import Action, is_allowed
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.ids import new_id
 from contextbridge_core.infra.security import (
+    API_TOKEN_PREFIX,
     LOGIN_CODE_PREFIX,
     InvalidSessionToken,
     decode_session,
     encode_session,
     hash_password,
+    new_api_token,
     new_login_code,
     new_session_id,
     sha256_hex,
@@ -36,9 +40,17 @@ from contextbridge_core.schema.auth import (
     LoginLinkIssued,
     RequestContext,
     SessionIssued,
+    TokenPermission,
     UserInfo,
 )
+from contextbridge_core.schema.tokens import (
+    TokenClientKind,
+    TokenCreated,
+    TokenCreateRequest,
+    TokenSummary,
+)
 from contextbridge_core.services.interfaces import (
+    ApiTokenStore,
     Clock,
     LoginLinkStore,
     MembershipReader,
@@ -56,6 +68,7 @@ _BAD_LINK = (
 )
 _BAD_PASSWORD = "Email or password is incorrect."
 _BAD_SESSION = "Your session has expired or is invalid. Sign in again."
+_BAD_TOKEN = "This token is invalid, revoked, or expired."
 
 log = structlog.get_logger("contextbridge.auth")
 
@@ -66,6 +79,21 @@ def to_user_info(user: UserRecord) -> UserInfo:
         email=user.email,
         display_name=user.display_name,
         is_local_owner=user.is_local_owner,
+    )
+
+
+def _to_token_summary(record: ApiTokenRecord) -> TokenSummary:
+    return TokenSummary(
+        id=record.id,
+        name=record.name,
+        prefix=record.prefix,
+        client_kind=cast(TokenClientKind, record.client_kind),
+        scope_project_id=record.scope_project_id,
+        permission=cast(TokenPermission, record.permission),
+        expires_at=record.expires_at,
+        last_used_at=record.last_used_at,
+        revoked_at=record.revoked_at,
+        created_at=record.created_at,
     )
 
 
@@ -80,6 +108,7 @@ class AuthService:
         memberships: MembershipReader,
         limiter: RateLimiter,
         clock: Clock,
+        tokens: ApiTokenStore,
     ) -> None:
         self._settings = settings
         self._secret = secret
@@ -88,6 +117,7 @@ class AuthService:
         self._memberships = memberships
         self._limiter = limiter
         self._clock = clock
+        self._tokens = tokens
 
     # ------------------------------------------------------------------ users
     def ensure_local_owner(self) -> UserInfo:
@@ -241,6 +271,82 @@ class AuthService:
         if user is None:
             raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_SESSION)
         return to_user_info(user)
+
+    # ------------------------------------------------------------------ API tokens (PLAN §15.4)
+    def create_token(self, actor: Actor, request: TokenCreateRequest) -> TokenCreated:
+        if actor.user_id is None:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, "Sign in to continue.")
+        if request.scope_project_id is not None:
+            role = self._memberships.role_of(request.scope_project_id, actor.user_id)
+            if role is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, "Project not found.")
+        now = self._clock.now()
+        expires_at = (
+            now + timedelta(days=request.expires_in_days)
+            if request.expires_in_days is not None
+            else None
+        )
+        raw = new_api_token()
+        record = ApiTokenRecord(
+            id=new_id("tok"),
+            user_id=actor.user_id,
+            name=request.name,
+            prefix=raw[: len(API_TOKEN_PREFIX) + 8],
+            token_hash=sha256_hex(raw),
+            client_kind=request.client_kind,
+            scope_project_id=request.scope_project_id,
+            permission=request.permission,
+            expires_at=expires_at,
+            last_used_at=None,
+            revoked_at=None,
+            created_at=now,
+        )
+        self._tokens.add(record)
+        log.info(
+            "auth.token_created",
+            user_id=actor.user_id,
+            token_id=record.id,
+            client_kind=request.client_kind,
+            scope_project_id=request.scope_project_id,
+        )
+        return TokenCreated(token=raw, summary=_to_token_summary(record))
+
+    def list_tokens(self, actor: Actor) -> list[TokenSummary]:
+        if actor.user_id is None:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, "Sign in to continue.")
+        return [_to_token_summary(record) for record in self._tokens.list_for_user(actor.user_id)]
+
+    def revoke_token(self, actor: Actor, token_id: str) -> None:
+        if actor.user_id is None:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, "Sign in to continue.")
+        record = self._tokens.get(token_id)
+        if record is None or record.user_id != actor.user_id:
+            raise ContextBridgeError(ErrorCode.NOT_FOUND, "Token not found.")
+        self._tokens.revoke(token_id, self._clock.now())
+        log.info("auth.token_revoked", user_id=actor.user_id, token_id=token_id)
+
+    def authenticate_token(self, token: str) -> Actor:
+        """Resolve a bearer/CLI/MCP token to an ``Actor`` (PLAN §15.4's "Actor" row): hash lookup,
+        then not-revoked-or-expired, then the owning user is still active. Scope and membership
+        are re-checked per call by ``authorize`` — this method only proves who is asking."""
+        if not token.startswith(API_TOKEN_PREFIX) or len(token) > MAX_CODE_LENGTH:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_TOKEN)
+        record = self._tokens.get_by_hash(sha256_hex(token))
+        now = self._clock.now()
+        if record is None or not is_token_usable(record, now):
+            log.info("auth.token_rejected", reason="unknown_revoked_or_expired")
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_TOKEN)
+        user = self._users.get(record.user_id)
+        if user is None or not user.is_active:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_TOKEN)
+        self._tokens.touch_last_used(record.id, now)
+        return Actor(
+            kind="token",
+            user_id=user.id,
+            token_id=record.id,
+            scope_project_id=record.scope_project_id,
+            token_permission=cast(TokenPermission, record.permission),
+        )
 
     # ------------------------------------------------------------------ authorization
     def authorize(self, actor: Actor, project_id: str, action: Action) -> None:

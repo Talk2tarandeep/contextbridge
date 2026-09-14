@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
-from contextbridge_core.domain.auth import LoginLinkRecord, UserRecord
+from contextbridge_core.domain.auth import ApiTokenRecord, LoginLinkRecord, UserRecord
 from contextbridge_core.infra.ratelimit import RateDecision
 from contextbridge_core.schema.auth import Role
 from contextbridge_core.schema.extraction import ExtractionResult
@@ -31,6 +31,15 @@ class LoginLinkStore(Protocol):
 
 class MembershipReader(Protocol):
     def role_of(self, project_id: str, user_id: str) -> Role | None: ...
+
+
+class ApiTokenStore(Protocol):
+    def add(self, token: ApiTokenRecord) -> None: ...
+    def get_by_hash(self, token_hash: str) -> ApiTokenRecord | None: ...
+    def get(self, token_id: str) -> ApiTokenRecord | None: ...
+    def list_for_user(self, user_id: str) -> list[ApiTokenRecord]: ...
+    def touch_last_used(self, token_id: str, now: datetime) -> None: ...
+    def revoke(self, token_id: str, now: datetime) -> bool: ...
 
 
 class RateLimiter(Protocol):

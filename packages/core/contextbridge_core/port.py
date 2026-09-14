@@ -17,6 +17,7 @@ from contextbridge_core.schema.auth import (
 from contextbridge_core.schema.conflicts import ConflictView, ResolveConflictRequest
 from contextbridge_core.schema.diff import ChangesSince, ContextDiff
 from contextbridge_core.schema.handoff import (
+    ContextPreview,
     HandoffCreateRequest,
     HandoffDetail,
     HandoffSummary,
@@ -33,13 +34,20 @@ from contextbridge_core.schema.imports import (
     ProposalView,
     RejectProposalRequest,
 )
-from contextbridge_core.schema.live import GitStateSummary, ProjectContext, SessionSummary
+from contextbridge_core.schema.live import (
+    GitStateSummary,
+    ProjectContext,
+    QualityReport,
+    SessionSummary,
+)
+from contextbridge_core.schema.mcp import AgentUpdateRequest, AgentUpdateResult
 from contextbridge_core.schema.ops import CommitResult, ContextOp
 from contextbridge_core.schema.package import ContextPackage
-from contextbridge_core.schema.primitives import AgentKind, SourceKind
+from contextbridge_core.schema.primitives import AgentKind, HandoffTarget, SourceKind
 from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
 from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
 from contextbridge_core.schema.snapshot import ContextSnapshot, VersionMeta
+from contextbridge_core.schema.tokens import TokenCreated, TokenCreateRequest, TokenSummary
 
 
 class ContextBridgePort(Protocol):
@@ -60,11 +68,22 @@ class ContextBridgePort(Protocol):
     def authenticate_session(self, token: str) -> Actor: ...
     def get_me(self, actor: Actor) -> UserInfo: ...
 
+    # API tokens (PLAN §15.4, §16.2)
+    def create_token(self, actor: Actor, request: TokenCreateRequest) -> TokenCreated: ...
+    def list_tokens(self, actor: Actor) -> list[TokenSummary]: ...
+    def revoke_token(self, actor: Actor, token_id: str) -> None: ...
+    def authenticate_token(self, token: str) -> Actor: ...
+
     # Projects and the context engine (PLAN §10, §14.1)
     def create_project(self, actor: Actor, request: ProjectCreateRequest) -> ProjectSummary: ...
     def get_project(self, actor: Actor, project_id: str) -> ProjectSummary: ...
     def list_projects(self, actor: Actor) -> list[ProjectSummary]: ...
+    def resolve_project_by_slug(self, slug: str) -> str | None: ...
+    def set_mcp_auto_apply(
+        self, actor: Actor, project_id: str, enabled: bool
+    ) -> ProjectSummary: ...
     def get_context(self, actor: Actor, project_id: str) -> ProjectContext: ...
+    def get_quality(self, actor: Actor, project_id: str) -> QualityReport: ...
     def commit_context(
         self,
         actor: Actor,
@@ -109,8 +128,17 @@ class ContextBridgePort(Protocol):
     def reject_proposal(
         self, actor: Actor, project_id: str, proposal_id: str, request: RejectProposalRequest
     ) -> None: ...
+    def update_context_from_agent(
+        self, actor: Actor, project_id: str, request: AgentUpdateRequest
+    ) -> AgentUpdateResult: ...
+    def apply_auto_changes(
+        self, actor: Actor, project_id: str, proposal_id: str
+    ) -> AgentUpdateResult: ...
 
     # Handoffs and export (PLAN §12, §14.1)
+    def render_context(
+        self, actor: Actor, project_id: str, *, target: HandoffTarget, budget_tokens: int | None
+    ) -> ContextPreview: ...
     def validate_handoff(
         self, actor: Actor, project_id: str, request: HandoffValidateRequest
     ) -> ValidationResult: ...

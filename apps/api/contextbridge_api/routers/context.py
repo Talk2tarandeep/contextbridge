@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query
 
 from contextbridge_api.deps import ActorDep, PortDep
 from contextbridge_core.schema.diff import ChangesSince, ContextDiff
-from contextbridge_core.schema.live import ProjectContext
+from contextbridge_core.schema.live import ProjectContext, QualityReport
 from contextbridge_core.schema.ops import CommitOpsRequest, CommitResult
 from contextbridge_core.schema.snapshot import ContextSnapshot, VersionMeta
 
@@ -14,6 +14,11 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["context"])
 @router.get("/context")
 def get_context(project_id: str, actor: ActorDep, port: PortDep) -> ProjectContext:
     return port.get_context(actor, project_id)
+
+
+@router.get("/quality")
+def get_quality(project_id: str, actor: ActorDep, port: PortDep) -> QualityReport:
+    return port.get_quality(actor, project_id)
 
 
 @router.post("/context/ops")

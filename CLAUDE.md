@@ -14,8 +14,9 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   Phase 4 (database, models, migrations), Phase 5 (context engine, editing API, sessions),
   Phase 6 (extraction pipeline and proposals, MVP-1 merge), Phase 7 (semantic diff, history,
   restore, "what changed"), Phase 8 (Handoff v1), Phase 9 (Frontend MVP-1), Phase 10 (Git
-  verification), Phase 11 (full merge rules and conflict detection) — MVP-1 is fully shipped;
-  Phase 10 started MVP-2.
+  verification), Phase 11 (full merge rules and conflict detection), Phase 12 (compression,
+  quality score, full handoff validation), Phase 13 (MCP server) — MVP-1 is fully shipped; MVP-2
+  is underway.
   Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
   `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
   `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
@@ -39,16 +40,16 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   what lets restoring to a version with only *removed* items reproduce that version's exact content
   hash. `changes_since` (`GET /changes?since=`) is `diff(v_since, head)` plus the sessions started
   since then; conflicts and Git findings stay stubbed-empty until Phase 11 and Phase 10.
-  `domain/handoff.py` has the pure `validate` (§12.3's 8 checks; `GIT_SYNCED`/`GIT_FINDINGS` wait
-  for Phase 10) and `render` (one `HandoffPackage`'s facts laid out per target: XML for `claude`,
-  Markdown with a different section order for `chatgpt`/`gemini`/`cursor`/`generic` — same
-  `_section_lines` data, so all five always cite the same item ids). MVP-1 is unbudgeted (render
-  everything active, in priority order); `budget_tokens` only gates the one blocking check,
-  `BUDGET_FITS_MANDATORY`. `HandoffService.create_handoff` (`POST /handoffs`) refuses non-blocking
-  warnings unless `override_warnings=true`, then stores a `Handoff` row with the rendered text, a
-  full `ContextPackage`, and token estimates; `GET /export` builds the same package live
-  (`handoff: null`) without storing anything. Every renderer redacts (`domain.redact`) every field
-  it prints, so a secret typed directly into a title still never reaches the output.
+  `domain/handoff.py` has the pure `validate` (all 10 §12.3 checks, including `GIT_SYNCED` and
+  `GIT_FINDINGS` since Phase 12) and `render` (one `HandoffPackage`'s facts laid out per target:
+  XML for `claude`, Markdown with a different section order for `chatgpt`/`gemini`/`cursor`/
+  `generic` — same `_section_lines` data, so all five always cite the same item ids). Without a
+  budget, a handoff still renders everything active, in priority order; `budget_tokens` triggers
+  real §12.4 selection (below). `HandoffService.create_handoff` (`POST /handoffs`) refuses
+  non-blocking warnings unless `override_warnings=true`, then stores a `Handoff` row with the
+  rendered text, a full `ContextPackage`, and token estimates; `GET /export` builds the same
+  package live (`handoff: null`) without storing anything. Every renderer redacts (`domain.redact`)
+  every field it prints, so a secret typed directly into a title still never reaches the output.
   The Phase 9 frontend (`apps/web`) is a React 19 + Vite 8 + TypeScript 6 SPA using TanStack Query
   for all data fetching (`api/hooks.ts`) and React Router (component-based `<Routes>`, not the data
   router) for `/app/...`. Routes use `:projectId` rather than PLAN §17's literal `:slug`, since the
@@ -82,8 +83,7 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   `GitService` method) specifically so `ContextService.get_context` can call it directly without
   nesting a second `Database.transaction()` inside its own (the same SQLite deadlock class as the
   `ManualClock` note below). `git_head_at_commit` on new context versions is the latest synced
-  `head_sha`, if any. `GIT_SYNCED`/`GIT_FINDINGS` handoff-validation checks still wait for Phase 12
-  (they need conflicts too, per that phase's own Build list) even though real Git state exists now.
+  `head_sha`, if any.
   `domain/merge/engine.py` implements the full §9.5 exhaustive classification table: the task
   status transition matrix (`_TASK_TRANSITIONS`, with the `reopened=true` + evidence-signal
   exception downgrading a `done`-row CONFLICT to REVIEW `TASK_REOPENED`), decision
@@ -111,10 +111,107 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   (`GET/POST /projects/{pid}/conflicts...`) resolves a previously-deferred conflict: if the head no
   longer holds `existing_value`, it's auto-dismissed (`OBSOLETE`) rather than applying a decision
   made against a state that no longer exists (PLAN §9.9).
-- **Next: Phase 12, compression, quality score, full handoff validation** (budget packing §12.4,
-  the quality scorer §13, `GIT_SYNCED`/`GIT_FINDINGS`/conflict handoff-validation checks, the
-  optional tiktoken estimator). Deleting a session must follow ADR-015 item 5 (composite keys are
-  NO ACTION).
+  `domain/quality.py` (§13) computes the quality score: `compute_content_dimensions` (six
+  dimensions — goal clarity, current state, tasks, next action, decisions, failure memory) is a
+  pure function of `ContextContent` alone; `compute_content_score` (the same six, weighted-
+  averaged) is what `ContextService._write_version` freezes into `ContextVersion.context_quality`.
+  `compute_quality` is the live report `GET /context`'s `live.quality` and the new `GET
+  /projects/{pid}/quality` both return: it adds a seventh `git_consistency` dimension when a repo
+  is linked, then subtracts the two live penalties (unresolved conflicts, capped at −20; a
+  proposal pending more than 7 days, −5). Every dimension carries `reasons` (e.g. "1 of 2 active
+  decision(s) have no reason") so the score is never a black box. `content_score` deliberately
+  never includes Git or the penalties — both are live facts that can change after a version is
+  written, so freezing them into an immutable version row would go stale; only the live
+  `QualityReport` combines everything.
+  `domain/handoff.py`'s `select_for_budget` (§12.4) is the real budget packer: the fixed header,
+  every `critical`/`do_not_repeat` item, every unresolved conflict, and every Git warning/error
+  finding are always kept (conflicts and Git findings are rendered as their own always-included
+  sections — `render` gained `open_conflicts`/`git` params — since they aren't `ContextContent`
+  items with an id `mandatory_item_ids` can track). The rest of the budget is filled greedily by
+  `score = priority_weight × recency ÷ token_cost` (weights 8/4/1 for high/medium/low; recency 1.0
+  / 0.7 / 0.4 for items touched in the last 3 / 10 / more versions), costed against the *exact*
+  wrapped line each renderer will emit (its XML `<item>` tag or Markdown comment marker), not just
+  the bare text — otherwise hundreds of small per-item underestimates compound into a real overrun.
+  Left-out items are counted, never silently dropped: `HandoffInfo.omitted` and a "+N more ... items
+  omitted" line per section. `HandoffService.create_handoff` now computes `full_context_tokens` from
+  an unbudgeted render (previously always equal to `output_tokens`, which was only true because
+  nothing could shrink the output yet) separately from the actual, possibly-compressed
+  `output_tokens`. `validate`'s `NO_UNRESOLVED_CONFLICTS` is real now (was hardcoded `passed=True`);
+  `GIT_SYNCED` (skipped unless a repo is linked) and `GIT_FINDINGS` (skipped until a sync exists)
+  read the same `GitStateSummary` `live.git` already carried.
+  Scope note: PLAN §19 Phase 12 lists the tiktoken estimator as optional, and no acceptance
+  criterion needs it (every number is already an honestly-labelled `heuristic_v1` estimate) — it's
+  deferred rather than added speculatively; `TokenMethod` already reserves the literal for later.
+  Phase 13 (`mcp-server/contextbridge_mcp/`, MCP.md) needed a real prerequisite that didn't exist
+  yet: project-scoped API tokens. `domain/auth.ApiTokenRecord` + `ApiTokenRepository` +
+  `AuthService.create_token`/`list_tokens`/`revoke_token`/`authenticate_token` (`POST/GET
+  /auth/tokens`, `DELETE /auth/tokens/{id}`) mint a `cbt_`-prefixed token (only its SHA-256 hash is
+  stored, matching session/login-code handling); `authorize()` already handled a `kind="token"`
+  Actor correctly (scope + permission both intersected with the owning user's real role) from
+  Phase 3's original design, so no authorization-layer changes were needed there. New top-level
+  `contextbridge_core.credentials` (`read_token`/`write_token`, `~/.contextbridge/credentials.toml`
+  mode 0600, keyed by project id) is shared by the MCP and CLI adapters — the only core module
+  besides `port`/`schema`/`errors`/`settings`/`observability`/`local` adapters may import, because
+  the two adapters may never import each other's code (import-linter's independence contract) and
+  duplicating security-sensitive file-permission handling would risk the two copies drifting apart.
+  `mcp-server/contextbridge_mcp/binding.py` resolves `--project <slug>` → `CONTEXTBRIDGE_PROJECT` →
+  `.contextbridge/project.toml` walk-up (PLAN §15.3), then does the full §15.4 Actor-resolution
+  chain (slug → project id via the new `resolve_project_by_slug` port method, credentials-file
+  lookup, `authenticate_token`, and — since the credentials file is keyed by the project id the
+  slug already resolved to — a real integrity check that the token's *stored* `scope_project_id`
+  still matches, catching a stale or hand-edited credentials entry) and raises `BindingError`
+  (printed to stderr, exit 1) on any failure. `server.py` builds the `MCPServer` (SDK v2, ADR-009):
+  every tool returns a Pydantic model (`outputSchema` + `structuredContent`) or, for the four read
+  tools whose text a secret could hide in, is built from `HandoffService.render_context`'s already-
+  redacted, already-data-framed Markdown (a new, unstored preview variant of `create_handoff`'s
+  render+select pipeline) rather than raw `ProjectContext` fields — `domain.redact` isn't reachable
+  from an adapter, so reusing the one already-redacted text this way was the only provably-safe
+  option short of adding a second redaction path. `get_recent_changes`/`get_context_diff` return a
+  `formatting.DiffSummary` (item ids and which fields changed) rather than the raw `ContextDiff`,
+  for the same reason — `FieldChange`/`DocumentDiff.before/after` are intentionally unredacted
+  today (the web diff viewer's own tool), which is fine for a signed-in human but not for MCP
+  output. `domain/agent_changes.py` (`agent_changes_to_extraction`) turns `update_context`'s typed
+  `AgentChange` union (`schema/mcp.py`) into an `ExtractionResult`, so the *same* §9 `merge` an
+  import uses classifies it — `SetTaskStatus.reopened` only downgrades a done-task CONFLICT to
+  REVIEW when the synthetic evidence quote also carries a reopen-signal word (`merge`'s own rule,
+  not import-specific), so the converter writes "Reopening: {title}" as that evidence when
+  `reopened=true`; `SetBugStatus` reuses the *existing* bug's real severity (found by normalized-
+  title lookup against `head`) rather than guessing one, since a wrong guess would misfire
+  `_classify_bug`'s severity-changed comparison. `ImportService.update_context_from_agent` (proposal
+  creation) and the shared `apply_auto_changes` (only ever selects change ids it has itself
+  filtered to `cls == "AUTO"`) are the two MCP write tools' real bodies; `save_context` reuses the
+  *existing* `start_import`/`run_import_job` pipeline synchronously (no background job needed —
+  stdio is already one blocking call per tool) then calls the same `apply_auto_changes`.
+  A real authorization gap surfaced here and was fixed, not routed around: `apply_proposal`
+  (and `ContextService.commit` underneath it) require `Action.WRITE`, but an MCP token's *highest*
+  permission is `propose` (`{READ, PROPOSE}` — the `mcp_permission` CHECK constraint forbids
+  `write`/`admin` on an `mcp` token by design) — under the original code, `mcp_auto_apply` could
+  never actually auto-apply anything for a real MCP token. Both methods gained an explicit
+  `required_action: Action = Action.WRITE` parameter (default preserves every existing caller's
+  behavior unchanged); only `apply_auto_changes` passes `Action.PROPOSE`, justified because
+  `mcp_auto_apply` is itself `Action.ADMIN`-gated (`PATCH /projects/{id}/mcp-auto-apply`) — a
+  project owner has already pre-authorized *exactly* "let system-classified AUTO changes land
+  without per-instance review" before this path can ever run, and the caller never chooses which
+  ops execute (only ids it has already filtered to `AUTO`). Rate limits (§15.4): `save_context`
+  (`start_import` with `source_kind="mcp"`) 20/hour and `update_context` 60/hour are core-side, per
+  token, via a new `ImportService._rate_limit_mcp` (never applied to the REST `/imports` path,
+  which always has a non-`mcp` `source_kind`); reads (600/hour) are adapter-side, since the core
+  has no single chokepoint spanning seven different read methods, and one MCP process already
+  serves exactly one project for exactly one token — a process-wide in-memory bucket *is* the
+  per-token limit in practice. `cli/contextbridge_cli/mcp_install.py` (`cb mcp install`'s real
+  body — the Typer shell arrives in Phase 14 per that phase's own Build list) writes `.mcp.json`
+  and `.contextbridge/project.toml`, and stores the token via `credentials.write_token` — never
+  into `.mcp.json`, matching PLAN §15.4's explicit "never in the host's MCP config file" rule
+  (that file is routinely committed to Git). Integration tests (`tests/mcp/`) spawn the real
+  `contextbridge-mcp` entry point as a subprocess and drive it with the official `mcp` SDK's own
+  stdio client — not an in-process shortcut — covering every tool/resource/prompt, the auto-apply
+  policy end-to-end, all three startup-refusal cases, quarantine, and stdout discipline.
+  **Not yet run: the PLAN §19 Phase 13 acceptance (4) manual trial in the real Claude Code app**
+  (only the SDK-client integration tests have exercised the protocol layer) — see MCP.md's host
+  compatibility table, which is honest about this gap rather than claiming it.
+- **Next: Phase 14, CLI** (`cb` Typer app: all §16.3 commands beyond the `mcp install` body already
+  built, config/credential files, Rich output, exit codes, `cb doctor`). Deleting a session must
+  follow ADR-015 item 5 (composite keys are NO ACTION).
 - `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
   — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's
   cookie jar drops a `Set-Cookie` whose `Expires` is already in the past). If a whole batch of API
@@ -130,7 +227,7 @@ sign-in link) · `make login-link` (new link while the server runs) · `make mig
 ## Architecture rules (enforced by `make imports`)
 - All business logic lives in `packages/core/contextbridge_core` (schema, domain, services, infra).
 - Adapters (`apps/api`, `mcp-server`, `cli`) import only `port`, `schema`, `errors`, `settings`,
-  `observability`, `local`, and never domain/services/infra/ids directly.
+  `observability`, `local`, `credentials`, and never domain/services/infra/ids directly.
 - Core layering: services > infra > domain > schema. Services define interfaces in
   `services/interfaces.py`; infra satisfies them structurally and never imports services.
 - Errors: raise `ContextBridgeError(ErrorCode…)`; HTTP/CLI mapping is `errors.ERROR_SPECS`.
