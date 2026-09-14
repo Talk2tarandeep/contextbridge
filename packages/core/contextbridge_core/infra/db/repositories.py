@@ -7,7 +7,8 @@ Project isolation rule: every method of a project-scoped repository takes ``proj
 first argument and filters on it, so a by-id lookup is always ``WHERE project_id = ? AND id = ?``
 and an id from another project finds nothing (no IDOR). ``test_repositories.py`` inspects the
 signatures. Only ``UserRepository`` and ``LoginLinkRepository`` are global: users and sign-in links
-belong to a person, not to a project.
+belong to a person, not to a project. ``ProjectRepository.list_for_owner`` is the one deliberate
+exception: discovering which projects an owner has cannot itself be scoped by a project_id.
 """
 
 from dataclasses import fields
@@ -22,17 +23,23 @@ from contextbridge_core.infra.db.models import (
     AgentSession,
     AuditLog,
     Bug,
+    Conflict,
     ContextHead,
     ContextNote,
     ContextVersion,
     Decision,
     FailedAttempt,
+    Handoff,
+    Import,
     ItemColumns,
+    Job,
+    LlmInteraction,
     LoginLink,
     Project,
     ProjectFile,
     ProjectMember,
     ProjectRow,
+    Proposal,
     Task,
     TechStackItem,
     User,
@@ -148,6 +155,12 @@ class ProjectRepository:
         entries survive with project_id set to NULL. Callers confirm with the slug first."""
         result = self._session.execute(delete(Project).where(Project.id == project_id))
         return cast(CursorResult[Any], result).rowcount == 1
+
+    def list_for_owner(self, owner_id: str) -> list[Project]:
+        """Discovering which projects an owner has cannot itself be scoped by a project_id — the
+        one deliberate exception to the project_id-first rule (see module docstring)."""
+        stmt = select(Project).where(Project.owner_id == owner_id).order_by(Project.created_at)
+        return list(self._session.scalars(stmt))
 
 
 class MembershipRepository:
@@ -308,6 +321,51 @@ def item_repository(session: Session, section: str) -> ItemRepositoryLike:
 
 class AgentSessionRepository(ScopedRepository[AgentSession]):
     _model = AgentSession
+
+
+class ImportRepository(ScopedRepository[Import]):
+    _model = Import
+
+
+class HandoffRepository(ScopedRepository[Handoff]):
+    _model = Handoff
+
+
+class JobRepository(ScopedRepository[Job]):
+    _model = Job
+
+
+def list_running_jobs(session: Session) -> list[Job]:
+    """Every ``running`` job, across all projects (PLAN §4.7's startup sweep). A plain function,
+    not a repository method: it is deliberately not project-scoped, so it cannot satisfy
+    ``test_every_project_scoped_method_takes_project_id_first``'s rule by construction."""
+    return list(session.scalars(select(Job).where(Job.status == "running")))
+
+
+def get_job_by_id(session: Session, job_id: str) -> Job | None:
+    """A job by id alone, before its ``project_id`` is known. Used only by ``GET /jobs/{id}``
+    (PLAN §14.1: that route is not nested under a project) and the background job runner, both of
+    which authorize (or simply belong to the server, not a request) against the row's own
+    ``project_id`` once it is loaded, so this cannot leak another project's job contents."""
+    return session.get(Job, job_id)
+
+
+class ProposalRepository(ScopedRepository[Proposal]):
+    _model = Proposal
+
+    def count_pending(self, project_id: str) -> int:
+        stmt = select(Proposal).where(
+            Proposal.project_id == project_id, Proposal.status == "pending"
+        )
+        return len(list(self._session.scalars(stmt)))
+
+
+class ConflictRepository(ScopedRepository[Conflict]):
+    _model = Conflict
+
+
+class LlmInteractionRepository(ScopedRepository[LlmInteraction]):
+    _model = LlmInteraction
 
 
 class ContextVersionRepository:

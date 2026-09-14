@@ -4,7 +4,7 @@ REST, MCP and CLI call these methods and nothing else in the core. Methods grow 
 Phase 3 covers health and authentication.
 """
 
-from typing import Protocol
+from typing import Literal, Protocol
 
 from contextbridge_core.schema.auth import (
     Actor,
@@ -14,12 +14,31 @@ from contextbridge_core.schema.auth import (
     SessionIssued,
     UserInfo,
 )
+from contextbridge_core.schema.diff import ChangesSince, ContextDiff
+from contextbridge_core.schema.handoff import (
+    HandoffCreateRequest,
+    HandoffDetail,
+    HandoffSummary,
+    HandoffValidateRequest,
+    ValidationResult,
+)
+from contextbridge_core.schema.imports import (
+    ApplyProposalRequest,
+    ApplyResult,
+    ImportCreateRequest,
+    ImportStartResult,
+    ImportView,
+    JobView,
+    ProposalView,
+    RejectProposalRequest,
+)
 from contextbridge_core.schema.live import ProjectContext, SessionSummary
 from contextbridge_core.schema.ops import CommitResult, ContextOp
+from contextbridge_core.schema.package import ContextPackage
 from contextbridge_core.schema.primitives import AgentKind, SourceKind
 from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
 from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
-from contextbridge_core.schema.snapshot import VersionMeta
+from contextbridge_core.schema.snapshot import ContextSnapshot, VersionMeta
 
 
 class ContextBridgePort(Protocol):
@@ -43,6 +62,7 @@ class ContextBridgePort(Protocol):
     # Projects and the context engine (PLAN §10, §14.1)
     def create_project(self, actor: Actor, request: ProjectCreateRequest) -> ProjectSummary: ...
     def get_project(self, actor: Actor, project_id: str) -> ProjectSummary: ...
+    def list_projects(self, actor: Actor) -> list[ProjectSummary]: ...
     def get_context(self, actor: Actor, project_id: str) -> ProjectContext: ...
     def commit_context(
         self,
@@ -57,6 +77,12 @@ class ContextBridgePort(Protocol):
         agent: AgentKind | None = None,
     ) -> CommitResult: ...
     def list_versions(self, actor: Actor, project_id: str) -> list[VersionMeta]: ...
+    def get_version(self, actor: Actor, project_id: str, number: int) -> ContextSnapshot: ...
+    def diff_versions(
+        self, actor: Actor, project_id: str, from_number: int, to_number: int
+    ) -> ContextDiff: ...
+    def restore(self, actor: Actor, project_id: str, version_number: int) -> CommitResult: ...
+    def changes_since(self, actor: Actor, project_id: str, since_version: int) -> ChangesSince: ...
 
     # Agent sessions
     def create_session(
@@ -66,3 +92,37 @@ class ContextBridgePort(Protocol):
         self, actor: Actor, project_id: str, session_id: str, request: SessionUpdateRequest
     ) -> SessionSummary: ...
     def list_sessions(self, actor: Actor, project_id: str) -> list[SessionSummary]: ...
+
+    # Imports and proposals (PLAN §9, §14.1)
+    def start_import(
+        self, actor: Actor, project_id: str, request: ImportCreateRequest
+    ) -> ImportStartResult: ...
+    def run_import_job(self, import_id: str, job_id: str, raw_text: str) -> None: ...
+    def get_import(self, actor: Actor, project_id: str, import_id: str) -> ImportView: ...
+    def list_imports(self, actor: Actor, project_id: str) -> list[ImportView]: ...
+    def get_job(self, actor: Actor, job_id: str) -> JobView: ...
+    def get_proposal(self, actor: Actor, project_id: str, proposal_id: str) -> ProposalView: ...
+    def apply_proposal(
+        self, actor: Actor, project_id: str, proposal_id: str, request: ApplyProposalRequest
+    ) -> ApplyResult: ...
+    def reject_proposal(
+        self, actor: Actor, project_id: str, proposal_id: str, request: RejectProposalRequest
+    ) -> None: ...
+
+    # Handoffs and export (PLAN §12, §14.1)
+    def validate_handoff(
+        self, actor: Actor, project_id: str, request: HandoffValidateRequest
+    ) -> ValidationResult: ...
+    def create_handoff(
+        self, actor: Actor, project_id: str, request: HandoffCreateRequest
+    ) -> HandoffDetail: ...
+    def get_handoff(self, actor: Actor, project_id: str, handoff_id: str) -> HandoffDetail: ...
+    def list_handoffs(self, actor: Actor, project_id: str) -> list[HandoffSummary]: ...
+    def download_handoff(
+        self,
+        actor: Actor,
+        project_id: str,
+        handoff_id: str,
+        target_format: Literal["json", "markdown"],
+    ) -> tuple[str, str]: ...
+    def export(self, actor: Actor, project_id: str) -> ContextPackage: ...

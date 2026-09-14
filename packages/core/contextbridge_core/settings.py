@@ -35,6 +35,22 @@ class CoreSettings(BaseSettings):
     log_format: Literal["console", "json"] = "console"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
+    # Extraction providers (PLAN §5, §9.1, §14.2's "set ANTHROPIC_API_KEY or OPENAI_API_KEY").
+    # These read the SDKs' own standard, un-prefixed variable names (`validation_alias`), so a key
+    # already set for other tools is picked up without CB_-specific configuration. Never stored in
+    # the database (§5: "Removed from MVP").
+    anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    anthropic_model: str = "claude-opus-5"
+    openai_compatible_api_key: SecretStr | None = Field(
+        default=None, validation_alias="OPENAI_API_KEY"
+    )
+    # ContextBridge-specific: which OpenAI-compatible server to call, and which model. Both fall
+    # back to OpenAI's own hosted API when only OPENAI_API_KEY is set.
+    openai_compatible_base_url: str | None = Field(
+        default=None, validation_alias="CB_OPENAI_BASE_URL"
+    )
+    openai_compatible_model: str = Field(default="gpt-4o-mini", validation_alias="CB_OPENAI_MODEL")
+
     @model_validator(mode="after")
     def _check_secret(self) -> Self:
         if self.jwt_secret is not None:

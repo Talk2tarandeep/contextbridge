@@ -1,55 +1,54 @@
-import { ArrowRight, GitBranch, Layers, ShieldCheck } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-
-const pillars = [
-  {
-    icon: Layers,
-    title: 'Structured context',
-    text: 'Goals, decisions, tasks and failed approaches as typed, versioned records.',
-  },
-  {
-    icon: GitBranch,
-    title: 'Git-verified',
-    text: 'What the context claims is checked against your real repository.',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Local-first',
-    text: 'Project knowledge stays on your machine unless you choose otherwise.',
-  },
-]
+import { QueryClientProvider } from '@tanstack/react-query'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { RequireAuth } from '@/components/RequireAuth'
+import { ThemeProvider } from '@/components/theme-provider'
+import { Toaster } from '@/components/ui/sonner'
+import { AppShell } from '@/components/layout/AppShell'
+import { ProjectShell } from '@/components/layout/ProjectShell'
+import { queryClient } from '@/lib/query-client'
+import Landing from '@/pages/Landing'
+import Login from '@/pages/Login'
+import ProjectContext from '@/pages/ProjectContext'
+import ProjectHandoffs from '@/pages/ProjectHandoffs'
+import ProjectImport from '@/pages/ProjectImport'
+import ProjectOverview from '@/pages/ProjectOverview'
+import ProjectVersions from '@/pages/ProjectVersions'
+import Projects from '@/pages/Projects'
+import Settings from '@/pages/Settings'
 
 export default function App() {
   return (
-    <main className="mx-auto flex min-h-svh max-w-4xl flex-col justify-center gap-10 px-6 py-16">
-      <header className="space-y-4">
-        <Badge variant="secondary">Phase 2 · toolchain ready</Badge>
-        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">ContextBridge</h1>
-        <p className="max-w-xl text-lg text-muted-foreground">
-          Move your work, not your explanation.
-        </p>
-      </header>
-
-      <section aria-label="Core ideas" className="grid gap-4 sm:grid-cols-3">
-        {pillars.map(({ icon: Icon, title, text }) => (
-          <Card key={title}>
-            <CardHeader>
-              <Icon className="mb-2 size-5 text-muted-foreground" aria-hidden="true" />
-              <CardTitle>{title}</CardTitle>
-              <CardDescription>{text}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
-      </section>
-
-      <div>
-        <Button disabled>
-          Dashboard arrives in Phase 9
-          <ArrowRight aria-hidden="true" />
-        </Button>
-      </div>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/login" element={<Login />} />
+            <Route
+              path="/app"
+              element={
+                <RequireAuth>
+                  <AppShell />
+                </RequireAuth>
+              }
+            >
+              <Route index element={<Navigate to="projects" replace />} />
+              <Route path="projects" element={<Projects />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="p/:projectId" element={<ProjectShell />}>
+                <Route index element={<Navigate to="overview" replace />} />
+                <Route path="overview" element={<ProjectOverview />} />
+                <Route path="context" element={<ProjectContext />} />
+                <Route path="import" element={<ProjectImport />} />
+                <Route path="versions" element={<ProjectVersions />} />
+                <Route path="handoffs" element={<ProjectHandoffs />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+        <Toaster />
+      </ThemeProvider>
+    </QueryClientProvider>
   )
 }

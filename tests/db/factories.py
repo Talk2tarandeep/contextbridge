@@ -16,8 +16,11 @@ from contextbridge_core.infra.db.models import (
     Decision,
     FailedAttempt,
     Handoff,
+    Import,
+    Job,
     Project,
     ProjectMember,
+    Proposal,
     Task,
     User,
 )
@@ -230,6 +233,78 @@ def handoff(project_id: str, version_id: str, **overrides: Any) -> Handoff:
         "created_at": NOW,
     }
     return Handoff(**(values | overrides))
+
+
+def job(project_id: str, **overrides: Any) -> Job:
+    values: dict[str, Any] = {
+        "id": new_id("job"),
+        "project_id": project_id,
+        "kind": "import_extraction",
+        "status": "running",
+        "progress": 10,
+        "stage": "extracting",
+        "message": None,
+        "result_ref": None,
+        "error_code": None,
+        "error_message": None,
+        "created_by_user_id": None,
+        "created_at": NOW,
+        "started_at": NOW,
+        "finished_at": None,
+        "heartbeat_at": None,
+    }
+    return Job(**(values | overrides))
+
+
+def import_(project_id: str, **overrides: Any) -> Import:
+    values: dict[str, Any] = {
+        "id": new_id("imp"),
+        "project_id": project_id,
+        "session_id": None,
+        "source_kind": "paste",
+        "filename": None,
+        "raw_sha256": digest("conversation text"),
+        "raw_bytes": 100,
+        "raw_token_estimate": 25,
+        "clean_token_estimate": 0,
+        "token_method": "heuristic_v1",
+        "redaction_counts": {},
+        "injection_findings": [],
+        "chunk_count": 0,
+        "provider": "heuristic",
+        "model": None,
+        "conversation_ended_at": None,
+        "status": "queued",
+        "error_code": None,
+        "error_message": None,
+        "raw_retained": False,
+        "raw_text": None,
+        "created_by_user_id": None,
+        "created_at": NOW,
+        "completed_at": None,
+    }
+    return Import(**(values | overrides))
+
+
+def proposal(project_id: str, **overrides: Any) -> Proposal:
+    values: dict[str, Any] = {
+        "id": new_id("prp"),
+        "project_id": project_id,
+        "import_id": None,
+        "session_id": None,
+        "source_kind": "import",
+        "base_version": 1,
+        "extraction": {"schema_version": "1.0"},
+        "changes": [],
+        "counts": {"auto": 0, "review": 0, "conflict": 0, "skipped": 0, "quarantined": 0},
+        "status": "pending",
+        "applied_version_id": None,
+        "decided_by_user_id": None,
+        "created_at": NOW,
+        "decided_at": None,
+        "expires_at": NOW,
+    }
+    return Proposal(**(values | overrides))
 
 
 def conflict(project_id: str, **overrides: Any) -> Conflict:

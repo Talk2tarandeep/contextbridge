@@ -13,7 +13,7 @@ GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1
 .DEFAULT_GOAL := help
 .PHONY: help setup env setup-python setup-web hooks check lint format typecheck imports test \
 	test-postgres web-check secrets audit lock db-up db-down db-status serve login-link migrate \
-	dev-web schemas clean
+	dev-web schemas openapi clean
 
 help: ## List available commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -104,6 +104,10 @@ dev-web: ## Start the web dev server
 
 schemas: ## Regenerate JSON Schemas from the core schema
 	$(BIN)/python -m contextbridge_core.schema export --out packages/core/schemas
+
+openapi: ## Regenerate the OpenAPI schema and the frontend's generated TypeScript client
+	$(BIN)/python -m contextbridge_api.manage export-openapi $(WEB)/openapi.json
+	cd $(WEB) && npm run generate:api
 
 clean: ## Remove caches and build output (keeps .venv, node_modules and .env)
 	rm -rf .mypy_cache .ruff_cache .pytest_cache $(WEB)/dist

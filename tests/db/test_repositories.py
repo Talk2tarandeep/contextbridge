@@ -24,6 +24,8 @@ from tests.db.factories import NOW, insert, seed_project
 
 # Users and sign-in links belong to a person, not to a project.
 GLOBAL_REPOSITORIES = {"UserRepository", "LoginLinkRepository"}
+# Discovering which projects an owner has cannot be scoped by a project_id — that's the query.
+PROJECT_ID_EXEMPT_METHODS = {"ProjectRepository.list_for_owner"}
 PASSWORD = "correct horse battery staple"
 
 
@@ -53,6 +55,8 @@ def test_every_project_scoped_method_takes_project_id_first() -> None:
         if cls.__name__ in GLOBAL_REPOSITORIES:
             continue
         for name, method in public_methods(cls).items():
+            if f"{cls.__name__}.{name}" in PROJECT_ID_EXEMPT_METHODS:
+                continue
             parameters = list(inspect.signature(method).parameters)[1:]  # skip self
             assert parameters[:1] == ["project_id"], (
                 f"{cls.__name__}.{name}({', '.join(parameters)}) must take project_id first"

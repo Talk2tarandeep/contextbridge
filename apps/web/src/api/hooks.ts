@@ -1,0 +1,332 @@
+/**
+ * TanStack Query hooks, one per API operation the UI needs. Request/response shapes come from the
+ * generated `components['schemas']` types (`api/schema.d.ts`); `useCommitOps` is the one mutation
+ * that drives every context edit (add/update/archive/status/document), so pages don't need a
+ * separate hook per entity shortcut.
+ */
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { api, apiBaseUrl } from './client'
+import type { components } from './schema'
+
+type Schemas = components['schemas']
+export type ProjectSummary = Schemas['ProjectSummary']
+export type ProjectContext = Schemas['ProjectContext']
+export type ContextOp = Schemas['CommitOpsRequest']['ops'][number]
+export type CommitResult = Schemas['CommitResult']
+export type VersionMeta = Schemas['VersionMeta']
+export type ContextSnapshot = Schemas['ContextSnapshot']
+export type ContextDiff = Schemas['ContextDiff']
+export type ChangesSince = Schemas['ChangesSince']
+export type SessionSummary = Schemas['SessionSummary']
+export type ImportStartResult = Schemas['ImportStartResult']
+export type ImportView = Schemas['ImportView']
+export type JobView = Schemas['JobView']
+export type ProposalView = Schemas['ProposalView']
+export type ProposedChange = Schemas['ProposedChange']
+export type ApplyResult = Schemas['ApplyResult']
+export type HandoffDetail = Schemas['HandoffDetail']
+export type HandoffSummary = Schemas['HandoffSummary']
+export type ValidationResult = Schemas['ValidationResult']
+export type ValidationCheck = Schemas['ValidationCheck']
+export type UserInfo = Schemas['UserInfo']
+export type HandoffTarget = Schemas['HandoffCreateRequest']['target']
+export type ImportProvider = Schemas['ImportCreateRequest']['provider']
+export type Task = Schemas['Task']
+export type Decision = Schemas['Decision']
+export type Bug = Schemas['Bug']
+export type FailedAttempt = Schemas['FailedAttempt']
+export type TechStackItem = Schemas['TechStackItem']
+export type ImportantFile = Schemas['ImportantFile']
+export type Requirement = Schemas['Requirement']
+export type Constraint = Schemas['Constraint']
+export type StateNote = Schemas['StateNote']
+export type NextAction = Schemas['NextAction']
+export type Preference = Schemas['Preference']
+
+// ------------------------------------------------------------------ auth
+
+export function useMe() {
+  return useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: () => api.get<UserInfo>('/auth/me'),
+    retry: false,
+  })
+}
+
+export function useLoginWithPassword() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { email: string; password: string }) => api.post<UserInfo>('/auth/login', body),
+    onSuccess: (user) => {
+      queryClient.setQueryData(['auth', 'me'], user)
+    },
+  })
+}
+
+export function useLogout() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<void>('/auth/logout'),
+    onSuccess: () => {
+      queryClient.setQueryData(['auth', 'me'], null)
+      queryClient.clear()
+    },
+  })
+}
+
+// ------------------------------------------------------------------ projects
+
+export function useProjects() {
+  return useQuery({ queryKey: ['projects'], queryFn: () => api.get<ProjectSummary[]>('/projects') })
+}
+
+export function useProject(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['project', projectId],
+    queryFn: () => api.get<ProjectSummary>(`/projects/${projectId}`),
+    enabled: projectId !== undefined,
+  })
+}
+
+export function useCreateProject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['ProjectCreateRequest']) => api.post<ProjectSummary>('/projects', body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+    },
+  })
+}
+
+// ------------------------------------------------------------------ context
+
+export function useProjectContext(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['context', projectId],
+    queryFn: () => api.get<ProjectContext>(`/projects/${projectId}/context`),
+    enabled: projectId !== undefined,
+  })
+}
+
+function invalidateAfterCommit(queryClient: ReturnType<typeof useQueryClient>, projectId: string) {
+  void queryClient.invalidateQueries({ queryKey: ['context', projectId] })
+  void queryClient.invalidateQueries({ queryKey: ['versions', projectId] })
+  void queryClient.invalidateQueries({ queryKey: ['project', projectId] })
+}
+
+export function useCommitOps(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { baseVersion: number; ops: ContextOp[]; message?: string }) =>
+      api.post<CommitResult>(`/projects/${projectId}/context/ops`, {
+        base_version: body.baseVersion,
+        ops: body.ops,
+        message: body.message,
+      }),
+    onSuccess: () => {
+      invalidateAfterCommit(queryClient, projectId)
+    },
+  })
+}
+
+// ------------------------------------------------------------------ versions, diff, restore
+
+export function useVersions(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['versions', projectId],
+    queryFn: () => api.get<VersionMeta[]>(`/projects/${projectId}/versions`),
+    enabled: projectId !== undefined,
+  })
+}
+
+export function useVersion(projectId: string | undefined, number: number | undefined) {
+  return useQuery({
+    queryKey: ['version', projectId, number],
+    queryFn: () => api.get<ContextSnapshot>(`/projects/${projectId}/versions/${String(number)}`),
+    enabled: projectId !== undefined && number !== undefined,
+  })
+}
+
+export function useDiff(projectId: string | undefined, from: number | undefined, to: number | undefined) {
+  return useQuery({
+    queryKey: ['diff', projectId, from, to],
+    queryFn: () => api.get<ContextDiff>(`/projects/${projectId}/diff`, { from, to }),
+    enabled: projectId !== undefined && from !== undefined && to !== undefined,
+  })
+}
+
+export function useChangesSince(projectId: string | undefined, since: number | undefined) {
+  return useQuery({
+    queryKey: ['changes', projectId, since],
+    queryFn: () => api.get<ChangesSince>(`/projects/${projectId}/changes`, { since }),
+    enabled: projectId !== undefined && since !== undefined,
+  })
+}
+
+export function useRestore(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (versionNumber: number) =>
+      api.post<CommitResult>(`/projects/${projectId}/versions/${String(versionNumber)}/restore`),
+    onSuccess: () => {
+      invalidateAfterCommit(queryClient, projectId)
+    },
+  })
+}
+
+// ------------------------------------------------------------------ sessions
+
+export function useSessions(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['sessions', projectId],
+    queryFn: () => api.get<SessionSummary[]>(`/projects/${projectId}/sessions`),
+    enabled: projectId !== undefined,
+  })
+}
+
+// ------------------------------------------------------------------ imports and proposals
+
+export function useStartImport(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: {
+      rawText: string
+      provider?: ImportProvider
+      consent?: boolean
+      conversationEndedAt?: string
+    }) =>
+      api.post<ImportStartResult>(`/projects/${projectId}/imports`, {
+        raw_text: body.rawText,
+        provider: body.provider,
+        consent: body.consent,
+        conversation_ended_at: body.conversationEndedAt,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['context', projectId] })
+      void queryClient.invalidateQueries({ queryKey: ['imports', projectId] })
+    },
+  })
+}
+
+export function useImport(projectId: string | undefined, importId: string | undefined) {
+  return useQuery({
+    queryKey: ['import', projectId, importId],
+    queryFn: () => api.get<ImportView>(`/projects/${projectId}/imports/${importId}`),
+    enabled: projectId !== undefined && importId !== undefined,
+  })
+}
+
+export function useImports(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['imports', projectId],
+    queryFn: () => api.get<ImportView[]>(`/projects/${projectId}/imports`),
+    enabled: projectId !== undefined,
+  })
+}
+
+const ACTIVE_JOB_STATUSES = new Set(['queued', 'running'])
+
+export function useJob(jobId: string | undefined) {
+  return useQuery({
+    queryKey: ['job', jobId],
+    queryFn: () => api.get<JobView>(`/jobs/${jobId}`),
+    enabled: jobId !== undefined,
+    refetchInterval: (query) => (ACTIVE_JOB_STATUSES.has(query.state.data?.status ?? '') ? 800 : false),
+  })
+}
+
+export function useProposal(projectId: string | undefined, proposalId: string | undefined) {
+  return useQuery({
+    queryKey: ['proposal', projectId, proposalId],
+    queryFn: () => api.get<ProposalView>(`/projects/${projectId}/proposals/${proposalId}`),
+    enabled: projectId !== undefined && proposalId !== undefined,
+  })
+}
+
+export function useApplyProposal(projectId: string, proposalId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { selectedChangeIds: string[]; releasedQuarantineIds?: string[] }) =>
+      api.post<ApplyResult>(`/projects/${projectId}/proposals/${proposalId}/apply`, {
+        selected_change_ids: body.selectedChangeIds,
+        released_quarantine_ids: body.releasedQuarantineIds ?? [],
+      }),
+    onSuccess: () => {
+      invalidateAfterCommit(queryClient, projectId)
+      void queryClient.invalidateQueries({ queryKey: ['proposal', projectId, proposalId] })
+      void queryClient.invalidateQueries({ queryKey: ['imports', projectId] })
+    },
+  })
+}
+
+export function useRejectProposal(projectId: string, proposalId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (note?: string) =>
+      api.post<void>(`/projects/${projectId}/proposals/${proposalId}/reject`, { note }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['proposal', projectId, proposalId] })
+      void queryClient.invalidateQueries({ queryKey: ['imports', projectId] })
+    },
+  })
+}
+
+// ------------------------------------------------------------------ handoffs and export
+
+export function useValidateHandoff(projectId: string) {
+  return useMutation({
+    mutationFn: (body: { target: HandoffTarget; budgetTokens?: number }) =>
+      api.post<ValidationResult>(`/projects/${projectId}/handoffs/validate`, {
+        target: body.target,
+        budget_tokens: body.budgetTokens,
+      }),
+  })
+}
+
+export function useCreateHandoff(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { target: HandoffTarget; budgetTokens?: number; overrideWarnings?: boolean }) =>
+      api.post<HandoffDetail>(`/projects/${projectId}/handoffs`, {
+        target: body.target,
+        budget_tokens: body.budgetTokens,
+        override_warnings: body.overrideWarnings ?? false,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['handoffs', projectId] })
+    },
+  })
+}
+
+export function useHandoffs(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['handoffs', projectId],
+    queryFn: () => api.get<HandoffSummary[]>(`/projects/${projectId}/handoffs`),
+    enabled: projectId !== undefined,
+  })
+}
+
+export function useHandoff(projectId: string | undefined, handoffId: string | undefined) {
+  return useQuery({
+    queryKey: ['handoff', projectId, handoffId],
+    queryFn: () => api.get<HandoffDetail>(`/projects/${projectId}/handoffs/${handoffId}`),
+    enabled: projectId !== undefined && handoffId !== undefined,
+  })
+}
+
+/** An absolute URL, for a plain `<a href download>` link: the browser navigates there directly
+ * (same-site as the API, so the session cookie is sent) and the server's own
+ * `Content-Disposition: attachment` header drives the download — no JS fetch needed. */
+export function downloadHandoffUrl(projectId: string, handoffId: string, format: 'json' | 'markdown'): string {
+  return `${apiBaseUrl()}/projects/${projectId}/handoffs/${handoffId}/download?format=${format}`
+}
+
+export function useExportProject(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['export', projectId],
+    queryFn: () => api.get<Schemas['ContextPackage']>(`/projects/${projectId}/export`),
+    enabled: false,
+  })
+}
+
+export type { UseQueryResult }

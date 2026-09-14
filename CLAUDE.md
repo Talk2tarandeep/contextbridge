@@ -11,17 +11,66 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
 
 ## Status
 - Done: Phase 1 (schema as code), Phase 2 (toolchain), Phase 3 (backend foundation + security),
-  Phase 4 (database, models, migrations), Phase 5 (context engine, editing API, sessions).
+  Phase 4 (database, models, migrations), Phase 5 (context engine, editing API, sessions),
+  Phase 6 (extraction pipeline and proposals, MVP-1 merge), Phase 7 (semantic diff, history,
+  restore, "what changed"), Phase 8 (Handoff v1), Phase 9 (Frontend MVP-1).
   Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
   `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
   `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
   `schema/ops.py`; `domain/ops.py` has the pure `apply_ops`; `domain/priority.py` has the §8 rules.
-- **Next: Phase 6, extraction pipeline and proposals (MVP-1 merge)**: `ImportService` (§9.1
-  stages), `HeuristicProvider` / `AnthropicProvider` / `OpenAICompatibleProvider`, jobs with
-  polling, proposal creation/review/apply built as `ContextOp`s through the existing
-  `ContextService.commit`. MVP-1 classification only (new → AUTO, touches existing → REVIEW,
-  injection/secret → QUARANTINE, duplicate → SKIP); the full §9.5 rules and CONFLICT arrive in
-  Phase 11. Deleting a session must follow ADR-015 item 5 (composite keys are NO ACTION).
+  `POST /projects/{pid}/imports` runs the §9.1 pipeline (`ImportService`, `domain/chunk.py`,
+  `domain/injection.py`, `domain/heuristic_extract.py`, `domain/candidate_scan.py`) through
+  `HeuristicProvider` / `AnthropicProvider` / `OpenAICompatibleProvider` (`infra/llm/`) as a
+  background job (`jobs` table, `GET /jobs/{id}` polling; a `running` job is marked
+  `JOB_INTERRUPTED` on the next start, PLAN §4.7). `domain/merge` (pure: `reduce_within_import` +
+  `merge` + `to_context_op`) classifies each candidate MVP-1-style — new → AUTO, touches an
+  existing item → REVIEW, exact duplicate → SKIP, injection/secret-flagged → QUARANTINE — into a
+  `Proposal`, reviewed and applied (with rebase-on-stale-head) via `POST
+  /projects/{pid}/proposals/{prp}/apply`, which converts selected changes to the same `ContextOp`s
+  and calls the existing `ContextService.commit`. The full §9.5 rules and the CONFLICT class, plus
+  `architecture`/`environment` merging, arrive in Phase 11.
+  `domain/diff.py` has the pure `diff` (full field-level diff, `GET /diff?from=&to=`) and
+  `ops_from_diff` (the `ContextOp`s that turn one content into another, ignoring the same
+  provenance/derived fields `summarize_changes` always has); `restore` (`POST
+  /versions/{n}/restore`) is just `ops_from_diff(head, target)` committed through the ordinary
+  `ContextService.commit` — an item untouched between the two contents gets no op at all, which is
+  what lets restoring to a version with only *removed* items reproduce that version's exact content
+  hash. `changes_since` (`GET /changes?since=`) is `diff(v_since, head)` plus the sessions started
+  since then; conflicts and Git findings stay stubbed-empty until Phase 11 and Phase 10.
+  `domain/handoff.py` has the pure `validate` (§12.3's 8 checks; `GIT_SYNCED`/`GIT_FINDINGS` wait
+  for Phase 10) and `render` (one `HandoffPackage`'s facts laid out per target: XML for `claude`,
+  Markdown with a different section order for `chatgpt`/`gemini`/`cursor`/`generic` — same
+  `_section_lines` data, so all five always cite the same item ids). MVP-1 is unbudgeted (render
+  everything active, in priority order); `budget_tokens` only gates the one blocking check,
+  `BUDGET_FITS_MANDATORY`. `HandoffService.create_handoff` (`POST /handoffs`) refuses non-blocking
+  warnings unless `override_warnings=true`, then stores a `Handoff` row with the rendered text, a
+  full `ContextPackage`, and token estimates; `GET /export` builds the same package live
+  (`handoff: null`) without storing anything. Every renderer redacts (`domain.redact`) every field
+  it prints, so a secret typed directly into a title still never reaches the output.
+  The Phase 9 frontend (`apps/web`) is a React 19 + Vite 8 + TypeScript 6 SPA using TanStack Query
+  for all data fetching (`api/hooks.ts`) and React Router (component-based `<Routes>`, not the data
+  router) for `/app/...`. Routes use `:projectId` rather than PLAN §17's literal `:slug`, since the
+  backend addresses everything by `project_id` and slug resolution would add complexity for no
+  functional benefit at MVP-1. One unified `pages/ProjectContext.tsx` (shadcn `Tabs`) covers all 11
+  sections through the generic `POST /context/ops` (`useCommitOps`), rather than PLAN's per-section
+  route table or the entity-shortcut endpoints — inline edit is scoped to add/quick-status/archive;
+  re-editing an existing item's other fields is out of scope until a later phase. Requirements,
+  Constraints, Current State, Next Actions and Preferences share one parameterized
+  `components/context/NotesSection.tsx`, since their schema shape is identical. `api/schema.d.ts` is
+  generated by `openapi-typescript` from `apps/web/openapi.json` (checked in, regenerated on demand
+  by `make openapi` — never on every build, so the frontend build stays offline-capable).
+  `GET /projects` (list) and `GET /projects/{pid}/imports` (list) were added in this phase — the
+  dashboard is the first thing that actually needs "list what I have"; Phases 1-8 only ever fetched
+  by id. `ProjectRepository.list_for_owner` and `ImportService.list_imports` follow the same
+  auth/repository conventions as every other read.
+- **Next: Phase 10, Git verification** (`GitRunner`, `GitService.sync`, snapshot retention,
+  findings, `GET/POST /git`). Deleting a session must follow ADR-015 item 5 (composite keys are NO
+  ACTION).
+- `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
+  — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's
+  cookie jar drops a `Set-Cookie` whose `Expires` is already in the past). If a whole batch of API
+  tests suddenly fails with `UNAUTHENTICATED` right after sign-in, check this first before assuming
+  new code broke auth.
 
 ## Commands (macOS, zsh)
 `make setup` · `make check` (everything CI runs) · `make test` (SQLite) · `make test-postgres`

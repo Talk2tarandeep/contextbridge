@@ -12,7 +12,18 @@ from contextbridge_api.middleware import (
     OriginCheckMiddleware,
     RequestContextMiddleware,
 )
-from contextbridge_api.routers import auth, context, entities, health, notes, projects, sessions
+from contextbridge_api.routers import (
+    auth,
+    context,
+    entities,
+    handoffs,
+    health,
+    imports,
+    jobs,
+    notes,
+    projects,
+    sessions,
+)
 from contextbridge_api.settings import ApiSettings
 from contextbridge_core.local import LocalContextBridge
 from contextbridge_core.port import ContextBridgePort
@@ -71,4 +82,7 @@ def create_app(
     app.include_router(notes.router, prefix=API_PREFIX)
     for entity_router in entities.routers:
         app.include_router(entity_router, prefix=API_PREFIX)
+    app.include_router(imports.router, prefix=API_PREFIX)
+    app.include_router(jobs.router, prefix=API_PREFIX)
+    app.include_router(handoffs.router, prefix=API_PREFIX)
     return app

@@ -2,12 +2,14 @@
 infrastructure layer never imports the services layer (ADR-001 layering).
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 
 from contextbridge_core.domain.auth import LoginLinkRecord, UserRecord
 from contextbridge_core.infra.ratelimit import RateDecision
 from contextbridge_core.schema.auth import Role
+from contextbridge_core.schema.extraction import ExtractionResult
 
 
 class Clock(Protocol):
@@ -33,3 +35,31 @@ class MembershipReader(Protocol):
 
 class RateLimiter(Protocol):
     def hit(self, key: str, *, limit: int, window: timedelta) -> RateDecision: ...
+
+
+ProviderStatus = Literal["ok", "invalid_output", "refused", "timeout", "error"]
+
+
+@dataclass(frozen=True)
+class ProviderResult:
+    """One extraction call's outcome (PLAN §9.1 stage 7/8, §6.6 ``llm_interactions``)."""
+
+    status: ProviderStatus
+    extraction: ExtractionResult | None
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_ms: int
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+class ExtractionProvider(Protocol):
+    """``HeuristicProvider``, ``AnthropicProvider``, and ``OpenAICompatibleProvider`` all satisfy
+    this (PLAN §5). No tools, temperature 0, and the caller (``ImportService``) always validates
+    the result locally regardless of what the provider claims (§9.1)."""
+
+    name: str
+
+    def extract_chunk(
+        self, chunk_index: int, chunk_text: str, *, repair_hint: str | None = None
+    ) -> ProviderResult: ...

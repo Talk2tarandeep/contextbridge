@@ -4,6 +4,8 @@ It wires settings, clock, database, stores and services together. Adapters const
 call only the port methods, and call ``close()`` when they are done.
 """
 
+from typing import Literal
+
 from contextbridge_core import __version__
 from contextbridge_core.infra.clock import SystemClock
 from contextbridge_core.infra.db.engine import Database
@@ -18,14 +20,35 @@ from contextbridge_core.schema.auth import (
     SessionIssued,
     UserInfo,
 )
+from contextbridge_core.schema.diff import ChangesSince, ContextDiff
+from contextbridge_core.schema.handoff import (
+    HandoffCreateRequest,
+    HandoffDetail,
+    HandoffSummary,
+    HandoffValidateRequest,
+    ValidationResult,
+)
+from contextbridge_core.schema.imports import (
+    ApplyProposalRequest,
+    ApplyResult,
+    ImportCreateRequest,
+    ImportStartResult,
+    ImportView,
+    JobView,
+    ProposalView,
+    RejectProposalRequest,
+)
 from contextbridge_core.schema.live import ProjectContext, SessionSummary
 from contextbridge_core.schema.ops import CommitResult, ContextOp
+from contextbridge_core.schema.package import ContextPackage
 from contextbridge_core.schema.primitives import SCHEMA_VERSION, AgentKind, SourceKind
 from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
 from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
-from contextbridge_core.schema.snapshot import VersionMeta
+from contextbridge_core.schema.snapshot import ContextSnapshot, VersionMeta
 from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.context import ContextService
+from contextbridge_core.services.handoff import HandoffService
+from contextbridge_core.services.imports import ImportService, mark_interrupted_jobs
 from contextbridge_core.services.interfaces import Clock
 from contextbridge_core.settings import CoreSettings
 
@@ -57,6 +80,28 @@ class LocalContextBridge:
             clock=self.clock,
         )
         self._context = ContextService(self.database, self._auth, self.clock)
+        self._imports = ImportService(
+            self.database,
+            self._context,
+            self._auth,
+            self.clock,
+            anthropic_api_key=(
+                settings.anthropic_api_key.get_secret_value()
+                if settings.anthropic_api_key
+                else None
+            ),
+            anthropic_model=settings.anthropic_model,
+            openai_compatible_api_key=(
+                settings.openai_compatible_api_key.get_secret_value()
+                if settings.openai_compatible_api_key
+                else None
+            ),
+            openai_compatible_base_url=settings.openai_compatible_base_url,
+            openai_compatible_model=settings.openai_compatible_model,
+        )
+        self._handoffs = HandoffService(self.database, self._context, self._auth, self.clock)
+        # PLAN §4.7: a job left "running" belonged to a process that no longer exists.
+        mark_interrupted_jobs(self.database, self.clock.now())
 
     @property
     def auth(self) -> AuthService:
@@ -99,6 +144,9 @@ class LocalContextBridge:
     def get_project(self, actor: Actor, project_id: str) -> ProjectSummary:
         return self._context.get_project(actor, project_id)
 
+    def list_projects(self, actor: Actor) -> list[ProjectSummary]:
+        return self._context.list_projects(actor)
+
     def get_context(self, actor: Actor, project_id: str) -> ProjectContext:
         return self._context.get_context(actor, project_id)
 
@@ -128,6 +176,20 @@ class LocalContextBridge:
     def list_versions(self, actor: Actor, project_id: str) -> list[VersionMeta]:
         return self._context.list_versions(actor, project_id)
 
+    def get_version(self, actor: Actor, project_id: str, number: int) -> ContextSnapshot:
+        return self._context.get_version(actor, project_id, number)
+
+    def diff_versions(
+        self, actor: Actor, project_id: str, from_number: int, to_number: int
+    ) -> ContextDiff:
+        return self._context.diff_versions(actor, project_id, from_number, to_number)
+
+    def restore(self, actor: Actor, project_id: str, version_number: int) -> CommitResult:
+        return self._context.restore(actor, project_id, version_number)
+
+    def changes_since(self, actor: Actor, project_id: str, since_version: int) -> ChangesSince:
+        return self._context.changes_since(actor, project_id, since_version)
+
     # ------------------------------------------------------------------ sessions
     def create_session(
         self, actor: Actor, project_id: str, request: SessionCreateRequest
@@ -141,6 +203,68 @@ class LocalContextBridge:
 
     def list_sessions(self, actor: Actor, project_id: str) -> list[SessionSummary]:
         return self._context.list_sessions(actor, project_id)
+
+    # ------------------------------------------------------------------ imports and proposals
+    def start_import(
+        self, actor: Actor, project_id: str, request: ImportCreateRequest
+    ) -> ImportStartResult:
+        return self._imports.start_import(actor, project_id, request)
+
+    def run_import_job(self, import_id: str, job_id: str, raw_text: str) -> None:
+        """Runs the ingestion pipeline. Called from a background task (web) or synchronously right
+        after ``start_import`` (CLI); never authenticated by a user request of its own."""
+        self._imports.run_import_job(import_id, job_id, raw_text)
+
+    def get_import(self, actor: Actor, project_id: str, import_id: str) -> ImportView:
+        return self._imports.get_import(actor, project_id, import_id)
+
+    def list_imports(self, actor: Actor, project_id: str) -> list[ImportView]:
+        return self._imports.list_imports(actor, project_id)
+
+    def get_job(self, actor: Actor, job_id: str) -> JobView:
+        return self._imports.get_job(actor, job_id)
+
+    def get_proposal(self, actor: Actor, project_id: str, proposal_id: str) -> ProposalView:
+        return self._imports.get_proposal(actor, project_id, proposal_id)
+
+    def apply_proposal(
+        self, actor: Actor, project_id: str, proposal_id: str, request: ApplyProposalRequest
+    ) -> ApplyResult:
+        return self._imports.apply_proposal(actor, project_id, proposal_id, request)
+
+    def reject_proposal(
+        self, actor: Actor, project_id: str, proposal_id: str, request: RejectProposalRequest
+    ) -> None:
+        self._imports.reject_proposal(actor, project_id, proposal_id, request)
+
+    # ------------------------------------------------------------------ handoffs and export
+    def validate_handoff(
+        self, actor: Actor, project_id: str, request: HandoffValidateRequest
+    ) -> ValidationResult:
+        return self._handoffs.validate_handoff(actor, project_id, request)
+
+    def create_handoff(
+        self, actor: Actor, project_id: str, request: HandoffCreateRequest
+    ) -> HandoffDetail:
+        return self._handoffs.create_handoff(actor, project_id, request)
+
+    def get_handoff(self, actor: Actor, project_id: str, handoff_id: str) -> HandoffDetail:
+        return self._handoffs.get_handoff(actor, project_id, handoff_id)
+
+    def list_handoffs(self, actor: Actor, project_id: str) -> list[HandoffSummary]:
+        return self._handoffs.list_handoffs(actor, project_id)
+
+    def download_handoff(
+        self,
+        actor: Actor,
+        project_id: str,
+        handoff_id: str,
+        target_format: Literal["json", "markdown"],
+    ) -> tuple[str, str]:
+        return self._handoffs.download_handoff(actor, project_id, handoff_id, target_format)
+
+    def export(self, actor: Actor, project_id: str) -> ContextPackage:
+        return self._handoffs.export(actor, project_id)
 
 
 def migrate_database(settings: CoreSettings) -> str:

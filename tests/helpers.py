@@ -4,10 +4,17 @@ from datetime import UTC, datetime, timedelta
 
 
 class ManualClock:
-    """A clock tests can move forward to exercise expiry and rate-limit windows."""
+    """A clock tests can move forward to exercise expiry and rate-limit windows.
+
+    Defaults to the real current time, not a fixed calendar date: this clock backs real JWTs and
+    session cookies in API tests (``tests/conftest.py``'s ``clock``/``bridge`` fixtures), and an
+    HTTP cookie jar (httpx's, inside ``TestClient``) silently refuses to store a cookie whose
+    ``Expires`` has already passed by the *real* wall clock. A hardcoded past-trending date here
+    would (and once did) start failing every sign-in test the day real time caught up to it.
+    """
 
     def __init__(self, start: datetime | None = None) -> None:
-        self._now = start or datetime(2026, 9, 13, 12, 0, tzinfo=UTC)
+        self._now = start or datetime.now(UTC)
 
     def now(self) -> datetime:
         return self._now

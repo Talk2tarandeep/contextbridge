@@ -3,6 +3,7 @@
     python -m contextbridge_api.manage serve [--port 8787]   run the API and print a sign-in link
     python -m contextbridge_api.manage login-link            print a new one-time sign-in link
     python -m contextbridge_api.manage migrate               upgrade the database schema
+    python -m contextbridge_api.manage export-openapi <path> write the OpenAPI schema as JSON
 
 In local mode `serve` creates the SQLite database and the local owner on first run and prints a
 one-time sign-in link. Links are stored in the database, so `login-link` works from another
@@ -11,10 +12,15 @@ terminal while the server keeps running. Links are printed to the terminal only,
 
 import argparse
 import ipaddress
+import json
+import shutil
 import sys
+import tempfile
 from datetime import datetime
+from pathlib import Path
 
 import uvicorn
+from pydantic import SecretStr
 
 from contextbridge_api.main import create_app
 from contextbridge_api.settings import ApiSettings
@@ -113,6 +119,34 @@ def migrate() -> int:
     return 0
 
 
+def export_openapi(out_path: Path) -> int:
+    """Writes the OpenAPI schema to ``out_path``, the source ``npm run generate:api`` types from
+    (PLAN §14.1: "the OpenAPI schema is exported in CI to generate the frontend's TypeScript
+    client"). Builds a throwaway local bridge in a temp dir so this never touches real data.
+    """
+    tmp_dir = Path(tempfile.mkdtemp(prefix="contextbridge-openapi-"))
+    try:
+        core = CoreSettings(
+            _env_file=None,
+            mode="local",
+            data_dir=tmp_dir,
+            database_url=SecretStr(f"sqlite+pysqlite:///{tmp_dir / 'openapi.db'}"),
+        )
+        bridge = LocalContextBridge(core)
+        try:
+            api_settings = ApiSettings(_env_file=None)
+            app = create_app(core_settings=core, api_settings=api_settings, port=bridge)
+            schema = app.openapi()
+        finally:
+            bridge.close()
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Wrote the OpenAPI schema to {out_path}", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m contextbridge_api.manage")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -120,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     serve_parser.add_argument("--port", type=int, default=None)
     commands.add_parser("login-link", help="print a new one-time sign-in link (local mode)")
     commands.add_parser("migrate", help="upgrade the database schema to the newest version")
+    openapi_parser = commands.add_parser("export-openapi", help="write the OpenAPI schema as JSON")
+    openapi_parser.add_argument("out_path", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "serve":
@@ -128,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
             return login_link()
         if args.command == "migrate":
             return migrate()
+        if args.command == "export-openapi":
+            return export_openapi(args.out_path)
     except ContextBridgeError as error:
         print(f"Error: {error.message}", file=sys.stderr)
         return error.spec.cli_exit

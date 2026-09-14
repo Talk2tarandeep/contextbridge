@@ -15,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from contextbridge_core.domain.authz import Action
-from contextbridge_core.domain.diff import summarize_changes
+from contextbridge_core.domain.diff import diff as diff_content
+from contextbridge_core.domain.diff import ops_from_diff, summarize_changes
 from contextbridge_core.domain.ops import OpContext, apply_ops
 from contextbridge_core.domain.tokens import estimate_tokens
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
@@ -30,16 +31,18 @@ from contextbridge_core.infra.db.repositories import (
     ContextVersionRepository,
     MembershipRepository,
     ProjectRepository,
+    ProposalRepository,
 )
 from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.canonical import canonical_json, content_hash
 from contextbridge_core.schema.content import ContextContent
+from contextbridge_core.schema.diff import ChangesSince, ContextDiff
 from contextbridge_core.schema.live import LiveState, ProjectContext, QualityReport, SessionSummary
 from contextbridge_core.schema.ops import CommitResult, ContextOp, SetDocument
 from contextbridge_core.schema.primitives import AgentKind, SourceKind
 from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
 from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
-from contextbridge_core.schema.snapshot import TokenEstimate, VersionMeta
+from contextbridge_core.schema.snapshot import ContextSnapshot, TokenEstimate, VersionMeta
 from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.interfaces import Clock
 
@@ -132,6 +135,20 @@ class ContextService:
             head_number = head.head_number if head is not None else 1
         return self._to_project_summary(project, head_number=head_number)
 
+    def list_projects(self, actor: Actor) -> list[ProjectSummary]:
+        """Every project has exactly one owner today (no sharing yet — PLAN §19 Phase 9), so
+        "projects visible to this actor" is just "projects this actor owns"."""
+        if actor.user_id is None:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, "Sign in to continue.")
+        with self._db.transaction() as session:
+            projects = ProjectRepository(session).list_for_owner(actor.user_id)
+            summaries = []
+            for project in projects:
+                head = ContextHeadRepository(session).get(project.id)
+                head_number = head.head_number if head is not None else 1
+                summaries.append(self._to_project_summary(project, head_number=head_number))
+        return summaries
+
     def _to_project_summary(self, project: Project, *, head_number: int) -> ProjectSummary:
         return ProjectSummary(
             id=project.id,
@@ -162,6 +179,7 @@ class ContextService:
                     ErrorCode.INTERNAL_ERROR, f"Project {project_id} is missing its head version."
                 )
             session_rows = AgentSessionRepository(session).list_all(project_id)
+            pending_proposals = ProposalRepository(session).count_pending(project_id)
 
         sessions_by_id = {row.id: row for row in session_rows}
         summaries = [self._to_session_summary(row) for row in session_rows]
@@ -177,7 +195,7 @@ class ContextService:
             sessions=summaries,
             last_agent=last_agent,
             open_conflicts=[],  # Phase 11
-            pending_proposals=0,  # Phase 6
+            pending_proposals=pending_proposals,
             git=None,  # Phase 10
             quality=QualityReport(
                 score=0, content_score=0, penalty=0, dimensions=[]
@@ -269,6 +287,86 @@ class ContextService:
                 ErrorCode.INTERNAL_ERROR, f"Project {project_id} is missing its row."
             )
         return [self._to_version_meta(project, row, sessions_by_id) for row in rows]
+
+    def get_version(self, actor: Actor, project_id: str, number: int) -> ContextSnapshot:
+        self._auth.authorize(actor, project_id, Action.READ)
+        with self._db.transaction() as session:
+            project = ProjectRepository(session).get(project_id)
+            version = ContextVersionRepository(session).get(project_id, number)
+            if project is None or version is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, f"Version {number} not found.")
+            sessions_by_id = {
+                row.id: row for row in AgentSessionRepository(session).list_all(project_id)
+            }
+            meta = self._to_version_meta(project, version, sessions_by_id)
+        return ContextSnapshot(meta=meta, content=ContextContent(**version.snapshot))
+
+    def diff_versions(
+        self, actor: Actor, project_id: str, from_number: int, to_number: int
+    ) -> ContextDiff:
+        self._auth.authorize(actor, project_id, Action.READ)
+        with self._db.transaction() as session:
+            from_version = ContextVersionRepository(session).get(project_id, from_number)
+            to_version = ContextVersionRepository(session).get(project_id, to_number)
+            if from_version is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, f"Version {from_number} not found.")
+            if to_version is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, f"Version {to_number} not found.")
+            from_content = ContextContent(**from_version.snapshot)
+            to_content = ContextContent(**to_version.snapshot)
+        return diff_content(
+            from_content, to_content, from_version=from_number, to_version=to_number
+        )
+
+    def restore(self, actor: Actor, project_id: str, version_number: int) -> CommitResult:
+        """PLAN §10.4: compute the ops that turn the current head into ``version_number``'s
+        content, and commit them like any other change (through the usual optimistic-locking
+        ``commit``), so a restore is just another version — history is never rewritten."""
+        self._auth.authorize(actor, project_id, Action.READ)
+        with self._db.transaction() as session:
+            target_version = ContextVersionRepository(session).get(project_id, version_number)
+            if target_version is None:
+                raise ContextBridgeError(
+                    ErrorCode.NOT_FOUND, f"Version {version_number} not found."
+                )
+            target_content = ContextContent(**target_version.snapshot)
+            head = ContextHeadRepository(session).get(project_id)
+            head_number = head.head_number if head is not None else 1
+            head_content = SqlContentStore(session).load(project_id)
+        ops = ops_from_diff(head_content, target_content)
+        if not ops:
+            raise ContextBridgeError(
+                ErrorCode.NO_CHANGES, f"The context already matches version {version_number}."
+            )
+        return self.commit(
+            actor, project_id, base_version=head_number, ops=ops,
+            message=f"Restore to v{version_number}", source_kind="restore",
+        )  # fmt: skip
+
+    def changes_since(self, actor: Actor, project_id: str, since_version: int) -> ChangesSince:
+        """PLAN §10.5: "what changed while I was gone?" Conflicts and Git findings are stubs
+        until Phase 11 and Phase 10, matching ``LiveState``'s own forward-compatible stubs."""
+        self._auth.authorize(actor, project_id, Action.READ)
+        with self._db.transaction() as session:
+            since = ContextVersionRepository(session).get(project_id, since_version)
+            if since is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, f"Version {since_version} not found.")
+            head = ContextHeadRepository(session).get(project_id)
+            head_number = head.head_number if head is not None else since_version
+            since_content = ContextContent(**since.snapshot)
+            head_content = SqlContentStore(session).load(project_id)
+            sessions = [
+                row
+                for row in AgentSessionRepository(session).list_all(project_id)
+                if row.started_at >= since.created_at
+            ]
+        result_diff = diff_content(
+            since_content, head_content, from_version=since_version, to_version=head_number
+        )
+        return ChangesSince(
+            since_version=since_version, to_version=head_number, diff=result_diff,
+            sessions=[self._to_session_summary(row) for row in sessions],
+        )  # fmt: skip
 
     def _write_version(
         self,
