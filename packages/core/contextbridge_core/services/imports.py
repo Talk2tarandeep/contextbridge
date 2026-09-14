@@ -17,16 +17,23 @@ from contextbridge_core.domain import injection
 from contextbridge_core.domain.authz import Action
 from contextbridge_core.domain.candidate_scan import scan_candidates
 from contextbridge_core.domain.chunk import Chunk, chunk_turns, clean_turns, parse_turns
-from contextbridge_core.domain.merge import MergeContext, concat_extractions, merge, to_context_op
+from contextbridge_core.domain.merge import (
+    MergeContext,
+    concat_extractions,
+    merge,
+    op_from_entity,
+    to_context_op,
+)
 from contextbridge_core.domain.redact import redact
 from contextbridge_core.domain.tokens import estimate_tokens
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.ids import new_id
 from contextbridge_core.infra.db.content_store import SqlContentStore
 from contextbridge_core.infra.db.engine import Database
-from contextbridge_core.infra.db.models import Import, Job, LlmInteraction, Proposal
+from contextbridge_core.infra.db.models import Conflict, Import, Job, LlmInteraction, Proposal
 from contextbridge_core.infra.db.repositories import (
     AgentSessionRepository,
+    ConflictRepository,
     ContextHeadRepository,
     ImportRepository,
     JobRepository,
@@ -433,7 +440,11 @@ class ImportService:
                 changes = merge(head, extraction, mc)
                 old_by_id = {change.id: change for change in stored_changes}
                 fresh_by_id = {change.id: change for change in changes}
-                for change_id in request.selected_change_ids:
+                # Every id the caller is acting on — whether via selected_change_ids or a
+                # conflict_choices entry — must still name the same class and fingerprint after
+                # the re-run, or the reviewer was looking at a now-stale proposal.
+                acted_on_ids = {*request.selected_change_ids, *request.conflict_choices.keys()}
+                for change_id in acted_on_ids:
                     old, fresh = old_by_id.get(change_id), fresh_by_id.get(change_id)
                     if (
                         old is None
@@ -455,6 +466,12 @@ class ImportService:
                     raise ContextBridgeError(
                         ErrorCode.VALIDATION_ERROR, f"Unknown change id {change_id!r}."
                     )
+                if change.cls == "CONFLICT":
+                    raise ContextBridgeError(
+                        ErrorCode.VALIDATION_ERROR,
+                        f"Change {change_id!r} is a conflict; use conflict_choices, not "
+                        "selected_change_ids, to resolve it.",
+                    )
                 if change.cls == "QUARANTINE" and change_id not in request.released_quarantine_ids:
                     raise ContextBridgeError(
                         ErrorCode.VALIDATION_ERROR,
@@ -466,17 +483,55 @@ class ImportService:
                         f"Change {change_id!r} is a skip and cannot be applied.",
                     )
                 ops.append(to_context_op(change))
+
+            # PLAN §9.8's apply protocol: each CONFLICT change gets a choice (default `defer`,
+            # meaning "leave it as an unresolved `conflicts` row"). `accept_incoming`/`custom`
+            # commit alongside the AUTO/REVIEW changes above, in the same version.
+            conflict_changes = [change for change in changes if change.cls == "CONFLICT"]
+            resolutions: list[tuple[ProposedChange, str, str | None]] = []
+            for change in conflict_changes:
+                choice = request.conflict_choices.get(change.id)
+                pick = choice.choice if choice is not None else "defer"
+                if pick == "custom" and (choice is None or choice.custom_value is None):
+                    raise ContextBridgeError(
+                        ErrorCode.VALIDATION_ERROR,
+                        f"Conflict {change.id!r}: choice 'custom' needs custom_value.",
+                    )
+                if pick == "accept_incoming":
+                    ops.append(op_from_entity(change.section, change.target_id, change.after))
+                elif pick == "custom":
+                    assert choice is not None and choice.custom_value is not None
+                    ops.append(
+                        op_from_entity(change.section, change.target_id, choice.custom_value)
+                    )
+                resolutions.append((change, pick, choice.note if choice is not None else None))
+
             fully_applied = len(request.selected_change_ids) == sum(
                 1 for change in changes if change.cls in ("AUTO", "REVIEW")
             )
 
-        commit = self._context.commit(
-            actor, project_id, base_version=head_number, ops=ops, source_kind="import",
-            session_id=proposal_session_id, message=f"Applied proposal {proposal_id}",
-        )  # fmt: skip
-
         now = self._clock.now()
+        if ops:
+            commit = self._context.commit(
+                actor, project_id, base_version=head_number, ops=ops, source_kind="import",
+                session_id=proposal_session_id, message=f"Applied proposal {proposal_id}",
+            )  # fmt: skip
+            result_version, change_summary = commit.version, commit.change_summary
+        else:
+            # PLAN §9.8 (I7): a selection that only creates deferred/kept-existing conflicts
+            # writes no version — nothing about the content actually changed.
+            result_version, change_summary = head_number, {}
+
         with self._db.transaction() as session:
+            for change, resolution, note in resolutions:
+                resolved_version = (
+                    result_version if resolution in ("accept_incoming", "custom") else None
+                )
+                self._record_conflict(
+                    session, project_id, proposal_id, proposal_session_id, change, resolution, note,
+                    detected_at_version=head_number, resolved_in_version=resolved_version,
+                    now=now, actor=actor,
+                )  # fmt: skip
             proposal = ProposalRepository(session).get(project_id, proposal_id)
             if proposal is not None:
                 proposal.status = "applied" if fully_applied else "partially_applied"
@@ -486,7 +541,57 @@ class ImportService:
                     import_row = ImportRepository(session).get(project_id, proposal.import_id)
                     if import_row is not None:
                         import_row.status = "applied"
-        return ApplyResult(version=commit.version, change_summary=commit.change_summary)
+        return ApplyResult(version=result_version, change_summary=change_summary)
+
+    def _record_conflict(
+        self,
+        session: Any,
+        project_id: str,
+        proposal_id: str,
+        session_id: str | None,
+        change: ProposedChange,
+        pick: str,
+        note: str | None,
+        *,
+        detected_at_version: int,
+        resolved_in_version: int | None,
+        now: datetime,
+        actor: Actor,
+    ) -> None:
+        repo = ConflictRepository(session)
+        if pick == "defer":
+            if repo.get_unresolved_by_fingerprint(project_id, change.fingerprint) is not None:
+                return  # PLAN §9.9 dedup: re-importing the same chat creates no duplicate conflict
+            status, resolved_at, resolved_by = "unresolved", None, None
+        else:
+            status = {"keep_existing": "kept_existing", "accept_incoming": "accepted_incoming"}.get(
+                pick, "custom"
+            )
+            resolved_at, resolved_by = now, actor.user_id
+        repo.add(
+            project_id,
+            Conflict(
+                id=new_id("cfl"),
+                project_id=project_id,
+                kind=change.conflict_kind,
+                entity_type=change.section,
+                entity_id=change.target_id,
+                entity_key=change.after.get("key") if change.section == "decisions" else None,
+                existing_value=change.before,
+                incoming_value=change.after,
+                incoming_evidence=change.evidence.quote if change.evidence else None,
+                fingerprint=change.fingerprint,
+                proposal_id=proposal_id,
+                session_id=session_id,
+                detected_at_version=detected_at_version,
+                status=status,
+                resolution_note=note,
+                resolved_by_user_id=resolved_by,
+                resolved_in_version=resolved_in_version,
+                created_at=now,
+                resolved_at=resolved_at,
+            ),
+        )
 
     def reject_proposal(
         self, actor: Actor, project_id: str, proposal_id: str, request: RejectProposalRequest

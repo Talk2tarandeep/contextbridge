@@ -214,6 +214,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Conflicts */
+        get: operations["list_conflicts_api_v1_projects__project_id__conflicts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/conflicts/{conflict_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Conflict */
+        post: operations["resolve_conflict_api_v1_projects__project_id__conflicts__conflict_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/context": {
         parameters: {
             query?: never;
@@ -381,6 +415,40 @@ export interface paths {
         put?: never;
         /** Archive Item */
         post: operations["archive_item_api_v1_projects__project_id__files__item_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/git": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Git State */
+        get: operations["get_git_state_api_v1_projects__project_id__git_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/git/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Git */
+        post: operations["sync_git_api_v1_projects__project_id__git_sync_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -762,10 +830,14 @@ export interface components {
         };
         /** ApplyProposalRequest */
         ApplyProposalRequest: {
+            /** Conflict Choices */
+            conflict_choices?: {
+                [key: string]: components["schemas"]["ConflictChoice"];
+            };
             /** Released Quarantine Ids */
             released_quarantine_ids?: string[];
             /** Selected Change Ids */
-            selected_change_ids: string[];
+            selected_change_ids?: string[];
         };
         /** ApplyResult */
         ApplyResult: {
@@ -908,6 +980,26 @@ export interface components {
             /** Subject */
             subject: string;
         };
+        /**
+         * ConflictChoice
+         * @description PLAN §9.8: the caller's decision for one CONFLICT-class change, at apply time. ``defer``
+         *     (the default) leaves it as an unresolved `conflicts` row, resolved later via the conflicts
+         *     API.
+         */
+        ConflictChoice: {
+            /**
+             * Choice
+             * @default defer
+             * @enum {string}
+             */
+            choice: "keep_existing" | "accept_incoming" | "custom" | "defer";
+            /** Custom Value */
+            custom_value?: {
+                [key: string]: unknown;
+            } | null;
+            /** Note */
+            note?: string | null;
+        };
         /** ConflictSummary */
         ConflictSummary: {
             /** Detected At Version */
@@ -931,6 +1023,41 @@ export interface components {
             kind: "decision_value" | "task_status" | "bug_status" | "goal" | "description" | "architecture" | "environment" | "tech_vs_decision" | "failure_repeat";
             /** Source Agent */
             source_agent?: ("claude" | "chatgpt" | "codex" | "gemini" | "cursor" | "copilot" | "other" | "human") | null;
+        };
+        /** ConflictView */
+        ConflictView: {
+            /** Created At */
+            created_at: string;
+            /** Detected At Version */
+            detected_at_version: number;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Entity Key */
+            entity_key?: string | null;
+            /** Entity Type */
+            entity_type: string;
+            existing_value: components["schemas"]["JsonValue"];
+            /** Id */
+            id: string;
+            /** Incoming Evidence */
+            incoming_evidence?: string | null;
+            incoming_value: components["schemas"]["JsonValue"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "decision_value" | "task_status" | "bug_status" | "goal" | "description" | "architecture" | "environment" | "tech_vs_decision" | "failure_repeat";
+            /** Resolution Note */
+            resolution_note?: string | null;
+            /** Resolved At */
+            resolved_at?: string | null;
+            /** Resolved In Version */
+            resolved_in_version?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unresolved" | "kept_existing" | "accepted_incoming" | "custom" | "dismissed";
         };
         /** Constraint */
         Constraint: {
@@ -1792,7 +1919,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "add_item" | "update_item_fields" | "set_document";
+            op: "add_item" | "update_item_fields" | "set_document" | "supersede_decision";
             /** Reason Code */
             reason_code: string;
             /** Section */
@@ -1882,6 +2009,20 @@ export interface components {
             status: "active" | "met" | "dropped";
             /** Text */
             text: string;
+        };
+        /** ResolveConflictRequest */
+        ResolveConflictRequest: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "keep_existing" | "accept_incoming" | "custom";
+            /** Custom Value */
+            custom_value?: {
+                [key: string]: unknown;
+            } | null;
+            /** Note */
+            note?: string | null;
         };
         /** SectionDiff */
         SectionDiff: {
@@ -2719,6 +2860,75 @@ export interface operations {
             };
         };
     };
+    list_conflicts_api_v1_projects__project_id__conflicts_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_conflict_api_v1_projects__project_id__conflicts__conflict_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                conflict_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveConflictRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_context_api_v1_projects__project_id__context_get: {
         parameters: {
             query?: never;
@@ -3149,6 +3359,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommitResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_git_state_api_v1_projects__project_id__git_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitStateSummary"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_git_api_v1_projects__project_id__git_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitStateSummary"];
                 };
             };
             /** @description Validation Error */

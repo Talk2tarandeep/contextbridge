@@ -61,6 +61,14 @@
       "ApplyProposalRequest": {
         "additionalProperties": false,
         "properties": {
+          "conflict_choices": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConflictChoice"
+            },
+            "maxProperties": 1000,
+            "title": "Conflict Choices",
+            "type": "object"
+          },
           "released_quarantine_ids": {
             "items": {
               "type": "string"
@@ -74,14 +82,10 @@
               "type": "string"
             },
             "maxItems": 1000,
-            "minItems": 1,
             "title": "Selected Change Ids",
             "type": "array"
           }
         },
-        "required": [
-          "selected_change_ids"
-        ],
         "title": "ApplyProposalRequest",
         "type": "object"
       },
@@ -514,6 +518,50 @@
         "title": "CommitSummary",
         "type": "object"
       },
+      "ConflictChoice": {
+        "additionalProperties": false,
+        "description": "PLAN \u00a79.8: the caller's decision for one CONFLICT-class change, at apply time. ``defer``\n(the default) leaves it as an unresolved `conflicts` row, resolved later via the conflicts\nAPI.",
+        "properties": {
+          "choice": {
+            "default": "defer",
+            "enum": [
+              "keep_existing",
+              "accept_incoming",
+              "custom",
+              "defer"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "custom_value": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Value"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "ConflictChoice",
+        "type": "object"
+      },
       "ConflictSummary": {
         "additionalProperties": false,
         "properties": {
@@ -623,6 +671,149 @@
           "detected_at_version"
         ],
         "title": "ConflictSummary",
+        "type": "object"
+      },
+      "ConflictView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "detected_at_version": {
+            "minimum": 1.0,
+            "title": "Detected At Version",
+            "type": "integer"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_key": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Key"
+          },
+          "entity_type": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "existing_value": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "id": {
+            "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "incoming_evidence": {
+            "anyOf": [
+              {
+                "maxLength": 280,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incoming Evidence"
+          },
+          "incoming_value": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "kind": {
+            "enum": [
+              "decision_value",
+              "task_status",
+              "bug_status",
+              "goal",
+              "description",
+              "architecture",
+              "environment",
+              "tech_vs_decision",
+              "failure_repeat"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "resolution_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Note"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_in_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved In Version"
+          },
+          "status": {
+            "enum": [
+              "unresolved",
+              "kept_existing",
+              "accepted_incoming",
+              "custom",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "entity_type",
+          "existing_value",
+          "incoming_value",
+          "status",
+          "detected_at_version",
+          "created_at"
+        ],
+        "title": "ConflictView",
         "type": "object"
       },
       "Constraint": {
@@ -3220,7 +3411,8 @@
             "enum": [
               "add_item",
               "update_item_fields",
-              "set_document"
+              "set_document",
+              "supersede_decision"
             ],
             "title": "Op",
             "type": "string"
@@ -3546,6 +3738,50 @@
           "status"
         ],
         "title": "Requirement",
+        "type": "object"
+      },
+      "ResolveConflictRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "keep_existing",
+              "accept_incoming",
+              "custom"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "custom_value": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Value"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "ResolveConflictRequest",
         "type": "object"
       },
       "SectionDiff": {
@@ -5268,6 +5504,129 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/conflicts": {
+      "get": {
+        "operationId": "list_conflicts_api_v1_projects__project_id__conflicts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConflictView"
+                  },
+                  "title": "Response List Conflicts Api V1 Projects  Project Id  Conflicts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conflicts",
+        "tags": [
+          "conflicts"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/conflicts/{conflict_id}/resolve": {
+      "post": {
+        "operationId": "resolve_conflict_api_v1_projects__project_id__conflicts__conflict_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conflict_id",
+            "required": true,
+            "schema": {
+              "title": "Conflict Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveConflictRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Conflict",
+        "tags": [
+          "conflicts"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/context": {
       "get": {
         "operationId": "get_context_api_v1_projects__project_id__context_get",
@@ -5937,6 +6296,98 @@
         "summary": "Archive Item",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/git": {
+      "get": {
+        "operationId": "get_git_state_api_v1_projects__project_id__git_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GitStateSummary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Git State Api V1 Projects  Project Id  Git Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Git State",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/git/sync": {
+      "post": {
+        "operationId": "sync_git_api_v1_projects__project_id__git_sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitStateSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Git",
+        "tags": [
+          "git"
         ]
       }
     },

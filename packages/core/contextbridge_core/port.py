@@ -14,6 +14,7 @@ from contextbridge_core.schema.auth import (
     SessionIssued,
     UserInfo,
 )
+from contextbridge_core.schema.conflicts import ConflictView, ResolveConflictRequest
 from contextbridge_core.schema.diff import ChangesSince, ContextDiff
 from contextbridge_core.schema.handoff import (
     HandoffCreateRequest,
@@ -32,7 +33,7 @@ from contextbridge_core.schema.imports import (
     ProposalView,
     RejectProposalRequest,
 )
-from contextbridge_core.schema.live import ProjectContext, SessionSummary
+from contextbridge_core.schema.live import GitStateSummary, ProjectContext, SessionSummary
 from contextbridge_core.schema.ops import CommitResult, ContextOp
 from contextbridge_core.schema.package import ContextPackage
 from contextbridge_core.schema.primitives import AgentKind, SourceKind
@@ -126,3 +127,15 @@ class ContextBridgePort(Protocol):
         target_format: Literal["json", "markdown"],
     ) -> tuple[str, str]: ...
     def export(self, actor: Actor, project_id: str) -> ContextPackage: ...
+
+    # Git verification (PLAN §11, §14.1)
+    def get_git_state(self, actor: Actor, project_id: str) -> GitStateSummary | None: ...
+    def sync_git(self, actor: Actor, project_id: str) -> GitStateSummary: ...
+
+    # Conflicts (PLAN §9.9, §14.1)
+    def list_conflicts(
+        self, actor: Actor, project_id: str, status: str | None
+    ) -> list[ConflictView]: ...
+    def resolve_conflict(
+        self, actor: Actor, project_id: str, conflict_id: str, request: ResolveConflictRequest
+    ) -> ConflictView: ...

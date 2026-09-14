@@ -87,11 +87,29 @@ class ProposalView(CBModel):
     expires_at: UTCDateTime
 
 
+ConflictResolutionChoice = Literal["keep_existing", "accept_incoming", "custom", "defer"]
+
+
+class ConflictChoice(CBModel):
+    """PLAN §9.8: the caller's decision for one CONFLICT-class change, at apply time. ``defer``
+    (the default) leaves it as an unresolved `conflicts` row, resolved later via the conflicts
+    API."""
+
+    choice: ConflictResolutionChoice = "defer"
+    custom_value: dict[str, Any] | None = None
+    note: Text500 | None = None
+
+
 class ApplyProposalRequest(CBModel):
-    selected_change_ids: list[str] = Field(min_length=1, max_length=1000)
+    # AUTO/REVIEW changes to apply. CONFLICT changes are never listed here — see
+    # `conflict_choices` — so this can now be empty when a proposal is nothing but conflicts.
+    selected_change_ids: list[str] = Field(default_factory=list, max_length=1000)
     # A quarantined change is only ever eligible when its id also appears here: listing it in
     # `selected_change_ids` alone is not enough (PLAN §9.8's web channel policy).
     released_quarantine_ids: list[str] = Field(default_factory=list, max_length=1000)
+    # change_id -> choice, for CONFLICT-class changes. Any CONFLICT change without an entry here
+    # defaults to `defer`.
+    conflict_choices: dict[str, ConflictChoice] = Field(default_factory=dict, max_length=1000)
 
 
 class ApplyResult(CBModel):

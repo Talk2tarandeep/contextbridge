@@ -1,12 +1,11 @@
-"""``ProposedChange``: the outcome of merging one candidate against the head (PLAN §9.7).
+"""``ProposedChange``: the outcome of merging one candidate against the head (PLAN §9.7, §9.5).
 
-MVP-1 simplification (PLAN §19 Phase 6 Build note): only four classes are ever produced —
-``AUTO`` (new), ``REVIEW`` (touches an existing item), ``SKIP`` (duplicate), and ``QUARANTINE``
-(injection or secret hit). ``CONFLICT`` stays in the schema for forward compatibility with the full
-§9.5 rules (Phase 11), but ``domain.merge`` never emits it yet. For the same reason ``op`` is
-narrowed to the three shapes MVP-1 actually needs, each converted 1:1 to the matching ``ContextOp``
-by ``domain.merge.apply.to_context_op``: a full ``supersede``/``set_status`` vocabulary is
-unnecessary while every "touches existing" case is represented as a plain field update.
+All five classes are produced as of Phase 11: ``AUTO``, ``REVIEW``, ``SKIP``, ``QUARANTINE``
+(injection or secret hit), and ``CONFLICT`` (contradicts the head; never applied automatically,
+becomes a `conflicts` row — PLAN §9.9). ``op`` covers every shape a change needs to become a
+``ContextOp`` (``domain.merge.engine.to_context_op``): a plain field update for the common "touches
+an existing item" case, plus ``supersede_decision`` for the one case that must preserve history
+(PLAN §9.5's decision-supersede rule) rather than overwrite in place.
 """
 
 from typing import Annotated, Any, Literal
@@ -17,7 +16,7 @@ from contextbridge_core.schema.extraction import Evidence
 from contextbridge_core.schema.primitives import CBModel, ConflictKind, ItemId, SectionName, Text500
 
 ChangeClass = Literal["AUTO", "REVIEW", "CONFLICT", "SKIP", "QUARANTINE"]
-ChangeOp = Literal["add_item", "update_item_fields", "set_document"]
+ChangeOp = Literal["add_item", "update_item_fields", "set_document", "supersede_decision"]
 ChangeSection = SectionName | Literal["goal", "description"]
 ChangeId = Annotated[str, StringConstraints(pattern=r"^chg_\d{4,6}$")]
 

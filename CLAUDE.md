@@ -13,7 +13,9 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
 - Done: Phase 1 (schema as code), Phase 2 (toolchain), Phase 3 (backend foundation + security),
   Phase 4 (database, models, migrations), Phase 5 (context engine, editing API, sessions),
   Phase 6 (extraction pipeline and proposals, MVP-1 merge), Phase 7 (semantic diff, history,
-  restore, "what changed"), Phase 8 (Handoff v1), Phase 9 (Frontend MVP-1).
+  restore, "what changed"), Phase 8 (Handoff v1), Phase 9 (Frontend MVP-1), Phase 10 (Git
+  verification), Phase 11 (full merge rules and conflict detection) — MVP-1 is fully shipped;
+  Phase 10 started MVP-2.
   Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
   `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
   `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
@@ -63,9 +65,56 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   dashboard is the first thing that actually needs "list what I have"; Phases 1-8 only ever fetched
   by id. `ProjectRepository.list_for_owner` and `ImportService.list_imports` follow the same
   auth/repository conventions as every other read.
-- **Next: Phase 10, Git verification** (`GitRunner`, `GitService.sync`, snapshot retention,
-  findings, `GET/POST /git`). Deleting a session must follow ADR-015 item 5 (composite keys are NO
-  ACTION).
+  `infra/git.py`'s `GitRunner` is the only code that shells out to `git` (PLAN §11.1): no shell,
+  a fixed allowlist of command templates, every call neutralizes the repo's own config (hooks,
+  fsmonitor, external diff/textconv — a repo's `.git/config` can otherwise make git execute
+  programs), a SHA regex on the one user-derived argument, `rev-parse --show-toplevel` must equal
+  the resolved repo path, and paths inside `~/.contextbridge` are refused. `GitService.sync`
+  (`POST /projects/{pid}/git/sync`, `Action.WRITE`, one sync per 10s per project via
+  `InMemoryRateLimiter`) runs it outside any DB transaction (up to 10s; SQLite allows one writer,
+  so holding a transaction open that long would block every other request) and stores a
+  `GitSnapshot` row (retention: newest 50). `domain/git_findings.py` computes the §11.3 findings
+  (`DONE_TASK_UNCOMMITTED`, `UNTRACKED_CHANGES_NOT_IN_CONTEXT`, `BRANCH_CHANGED`,
+  `COMMITS_SINCE_CONTEXT`, `COMMIT_REFERENCES_TASK` via `rapidfuzz`, `RELATED_FILE_MISSING`) purely
+  from (git facts, current content) — recomputed live on every `GET /projects/{pid}/git` and every
+  `GET /context`'s `live.git`, not frozen at sync time, so editing a task's status is reflected
+  without a new sync. `compute_git_state` in `services/git.py` is a plain function (not a
+  `GitService` method) specifically so `ContextService.get_context` can call it directly without
+  nesting a second `Database.transaction()` inside its own (the same SQLite deadlock class as the
+  `ManualClock` note below). `git_head_at_commit` on new context versions is the latest synced
+  `head_sha`, if any. `GIT_SYNCED`/`GIT_FINDINGS` handoff-validation checks still wait for Phase 12
+  (they need conflicts too, per that phase's own Build list) even though real Git state exists now.
+  `domain/merge/engine.py` implements the full §9.5 exhaustive classification table: the task
+  status transition matrix (`_TASK_TRANSITIONS`, with the `reopened=true` + evidence-signal
+  exception downgrading a `done`-row CONFLICT to REVIEW `TASK_REOPENED`), decision
+  supersede/reintroduce/conflict (`change_type ∈ {change, revert}` with a matching
+  `previous_value` → `supersede_decision`; anything else that changes an active decision's value →
+  CONFLICT `decision_value`), the staleness rule (SKIP `STALE_IMPORT` when
+  `conversation_ended_at` predates the item's last status change — checked *before* comparing
+  statuses, so a stale chat re-affirming the current status is still flagged, not treated as a
+  silent duplicate), §9.6.1 failure-repeat detection (lexical `token_set_ratio ≥ 80`, plus the
+  decision-only structural check — stem-aware, since PLAN's own worked example pairs "Poll ...
+  every 5 seconds" against the value "polling"), and `TECH_CONTRADICTS_DECISION`. Sections whose
+  rule is just "new → AUTO, exact duplicate → SKIP (+ AUTO enrichment), POSSIBLE match → REVIEW"
+  share one `_classify_generic`; `architecture`/`environment` stay out of merge entirely (same
+  reasoning as Phase 6: no acceptance criterion needs them). `ProposedChange.op` gained
+  `supersede_decision`; `existing_item_fields`/`op_from_entity` are now exported from
+  `domain.merge` so `services/conflicts.py`'s obsolete-check and resolution reuse the same field
+  shapes `apply_proposal` stored.
+  `ImportService.apply_proposal` now takes `conflict_choices` (PLAN §9.8): `defer` (default) writes
+  an unresolved `conflicts` row (deduped by checking the unresolved-fingerprint unique index
+  *before* inserting, not by catching its violation — a transaction with several new conflicts
+  never has to recover from one mid-transaction constraint error); `accept_incoming`/`custom`
+  commit alongside the AUTO/REVIEW changes in the *same* version; a selection that only creates
+  deferred/kept-existing conflicts writes no version at all (I7). The rebase stability check now
+  covers `conflict_choices` ids too, not just `selected_change_ids`. `services/conflicts.py`
+  (`GET/POST /projects/{pid}/conflicts...`) resolves a previously-deferred conflict: if the head no
+  longer holds `existing_value`, it's auto-dismissed (`OBSOLETE`) rather than applying a decision
+  made against a state that no longer exists (PLAN §9.9).
+- **Next: Phase 12, compression, quality score, full handoff validation** (budget packing §12.4,
+  the quality scorer §13, `GIT_SYNCED`/`GIT_FINDINGS`/conflict handoff-validation checks, the
+  optional tiktoken estimator). Deleting a session must follow ADR-015 item 5 (composite keys are
+  NO ACTION).
 - `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
   — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's
   cookie jar drops a `Set-Cookie` whose `Expires` is already in the past). If a whole batch of API

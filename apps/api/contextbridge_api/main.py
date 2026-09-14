@@ -14,8 +14,10 @@ from contextbridge_api.middleware import (
 )
 from contextbridge_api.routers import (
     auth,
+    conflicts,
     context,
     entities,
+    git,
     handoffs,
     health,
     imports,
@@ -85,4 +87,6 @@ def create_app(
     app.include_router(imports.router, prefix=API_PREFIX)
     app.include_router(jobs.router, prefix=API_PREFIX)
     app.include_router(handoffs.router, prefix=API_PREFIX)
+    app.include_router(git.router, prefix=API_PREFIX)
+    app.include_router(conflicts.router, prefix=API_PREFIX)
     return app

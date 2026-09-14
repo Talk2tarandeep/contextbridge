@@ -99,17 +99,32 @@ def test_new_task_against_an_empty_head_is_auto() -> None:
     assert change.target_id is None
 
 
-def test_task_matching_an_existing_title_is_review_not_auto() -> None:
+def test_task_forward_progress_on_a_matched_title_is_auto() -> None:
+    """PLAN §9.5's task transition matrix: active -> done is a forward move, not "touches
+    existing = REVIEW" (that MVP-1 catch-all is gone as of Phase 11)."""
     head = head_with(_existing_task("Implement JWT auth"))
     (existing,) = head.tasks
     ext = ExtractionResult(
         tasks=[CandidateTask(title="Implement JWT auth", status="done", evidence=ev())]
     )
     (change,) = merge(head, ext, MC)
-    assert change.cls == "REVIEW"
+    assert change.cls == "AUTO"
+    assert change.reason_code == "TASK_STATUS_ADVANCED"
     assert change.op == "update_item_fields"
     assert change.target_id == existing.id
     assert change.after["status"] == "done"
+
+
+def test_task_deprioritized_on_a_matched_title_is_review() -> None:
+    head = head_with(_existing_task("Implement JWT auth", status="active"))
+    (existing,) = head.tasks
+    ext = ExtractionResult(
+        tasks=[CandidateTask(title="Implement JWT auth", status="pending", evidence=ev())]
+    )
+    (change,) = merge(head, ext, MC)
+    assert change.cls == "REVIEW"
+    assert change.reason_code == "TASK_DEPRIORITIZED"
+    assert change.target_id == existing.id
 
 
 def test_exact_duplicate_task_is_skip() -> None:
@@ -135,7 +150,8 @@ def test_decision_same_key_same_value_is_skip() -> None:
     assert change.cls == "SKIP"  # "Postgres 16" normalizes to the same value as "postgresql"
 
 
-def test_decision_same_key_different_value_is_review() -> None:
+def test_decision_same_key_different_value_is_conflict() -> None:
+    """PLAN §9.5 / §9.10 Example 1a: an unexplained value change is never applied silently."""
     head = head_with(_existing_decision("database.primary", "Use PostgreSQL", "postgresql"))
     ext = ExtractionResult(
         decisions=[
@@ -146,19 +162,21 @@ def test_decision_same_key_different_value_is_review() -> None:
         ]
     )  # fmt: skip
     (change,) = merge(head, ext, MC)
-    assert change.cls == "REVIEW"
+    assert change.cls == "CONFLICT"
+    assert change.conflict_kind == "decision_value"
     assert change.after["value_norm"] == "mongodb"
 
 
-def test_goal_is_auto_when_head_is_empty_and_review_when_it_differs() -> None:
+def test_goal_is_auto_when_head_is_empty_and_conflict_when_it_differs() -> None:
     ext = ExtractionResult(goal=CandidateText(text="Ship the MVP", evidence=ev()))
     (auto_change,) = merge(ContextContent(), ext, MC)
     assert auto_change.cls == "AUTO" and auto_change.op == "set_document"
 
     different = {"text": "Ship something completely different"}
     head = head_with(SetDocument(field="goal", value=different))
-    (review_change,) = merge(head, ext, MC)
-    assert review_change.cls == "REVIEW"
+    (conflict_change,) = merge(head, ext, MC)
+    assert conflict_change.cls == "CONFLICT"
+    assert conflict_change.conflict_kind == "goal"
 
 
 def test_invalid_important_file_path_is_skip() -> None:

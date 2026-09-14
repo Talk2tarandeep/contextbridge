@@ -10,6 +10,7 @@ from contextbridge_core import __version__
 from contextbridge_core.infra.clock import SystemClock
 from contextbridge_core.infra.db.engine import Database
 from contextbridge_core.infra.db.stores import SqlLoginLinkStore, SqlMembershipStore, SqlUserStore
+from contextbridge_core.infra.git import GitRunner
 from contextbridge_core.infra.ratelimit import InMemoryRateLimiter
 from contextbridge_core.infra.security import load_or_create_secret
 from contextbridge_core.schema.auth import (
@@ -20,6 +21,7 @@ from contextbridge_core.schema.auth import (
     SessionIssued,
     UserInfo,
 )
+from contextbridge_core.schema.conflicts import ConflictView, ResolveConflictRequest
 from contextbridge_core.schema.diff import ChangesSince, ContextDiff
 from contextbridge_core.schema.handoff import (
     HandoffCreateRequest,
@@ -38,7 +40,7 @@ from contextbridge_core.schema.imports import (
     ProposalView,
     RejectProposalRequest,
 )
-from contextbridge_core.schema.live import ProjectContext, SessionSummary
+from contextbridge_core.schema.live import GitStateSummary, ProjectContext, SessionSummary
 from contextbridge_core.schema.ops import CommitResult, ContextOp
 from contextbridge_core.schema.package import ContextPackage
 from contextbridge_core.schema.primitives import SCHEMA_VERSION, AgentKind, SourceKind
@@ -46,7 +48,9 @@ from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSumma
 from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
 from contextbridge_core.schema.snapshot import ContextSnapshot, VersionMeta
 from contextbridge_core.services.auth import AuthService
+from contextbridge_core.services.conflicts import ConflictService
 from contextbridge_core.services.context import ContextService
+from contextbridge_core.services.git import GitService
 from contextbridge_core.services.handoff import HandoffService
 from contextbridge_core.services.imports import ImportService, mark_interrupted_jobs
 from contextbridge_core.services.interfaces import Clock
@@ -80,6 +84,15 @@ class LocalContextBridge:
             clock=self.clock,
         )
         self._context = ContextService(self.database, self._auth, self.clock)
+        self._git = GitService(
+            self.database,
+            self._auth,
+            self.clock,
+            runner=GitRunner(),
+            # Per process, like the auth limiter above: one local user, so one process-wide window
+            # per project is exactly the PLAN §11.2 "one sync per 10s per project" rule.
+            limiter=InMemoryRateLimiter(self.clock),
+        )
         self._imports = ImportService(
             self.database,
             self._context,
@@ -100,6 +113,7 @@ class LocalContextBridge:
             openai_compatible_model=settings.openai_compatible_model,
         )
         self._handoffs = HandoffService(self.database, self._context, self._auth, self.clock)
+        self._conflicts = ConflictService(self.database, self._context, self._auth, self.clock)
         # PLAN §4.7: a job left "running" belonged to a process that no longer exists.
         mark_interrupted_jobs(self.database, self.clock.now())
 
@@ -265,6 +279,24 @@ class LocalContextBridge:
 
     def export(self, actor: Actor, project_id: str) -> ContextPackage:
         return self._handoffs.export(actor, project_id)
+
+    # ------------------------------------------------------------------ git verification
+    def get_git_state(self, actor: Actor, project_id: str) -> GitStateSummary | None:
+        return self._git.get_git_state(actor, project_id)
+
+    def sync_git(self, actor: Actor, project_id: str) -> GitStateSummary:
+        return self._git.sync(actor, project_id)
+
+    # ------------------------------------------------------------------ conflicts
+    def list_conflicts(
+        self, actor: Actor, project_id: str, status: str | None
+    ) -> list[ConflictView]:
+        return self._conflicts.list_conflicts(actor, project_id, status)
+
+    def resolve_conflict(
+        self, actor: Actor, project_id: str, conflict_id: str, request: ResolveConflictRequest
+    ) -> ConflictView:
+        return self._conflicts.resolve_conflict(actor, project_id, conflict_id, request)
 
 
 def migrate_database(settings: CoreSettings) -> str:

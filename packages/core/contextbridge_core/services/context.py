@@ -23,12 +23,20 @@ from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.ids import new_id
 from contextbridge_core.infra.db.content_store import SqlContentStore
 from contextbridge_core.infra.db.engine import Database
-from contextbridge_core.infra.db.models import AgentSession, AuditLog, ContextVersion, Project
+from contextbridge_core.infra.db.models import (
+    AgentSession,
+    AuditLog,
+    Conflict,
+    ContextVersion,
+    Project,
+)
 from contextbridge_core.infra.db.repositories import (
     AgentSessionRepository,
     AuditLogRepository,
+    ConflictRepository,
     ContextHeadRepository,
     ContextVersionRepository,
+    GitSnapshotRepository,
     MembershipRepository,
     ProjectRepository,
     ProposalRepository,
@@ -37,13 +45,20 @@ from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.canonical import canonical_json, content_hash
 from contextbridge_core.schema.content import ContextContent
 from contextbridge_core.schema.diff import ChangesSince, ContextDiff
-from contextbridge_core.schema.live import LiveState, ProjectContext, QualityReport, SessionSummary
+from contextbridge_core.schema.live import (
+    ConflictSummary,
+    LiveState,
+    ProjectContext,
+    QualityReport,
+    SessionSummary,
+)
 from contextbridge_core.schema.ops import CommitResult, ContextOp, SetDocument
 from contextbridge_core.schema.primitives import AgentKind, SourceKind
 from contextbridge_core.schema.project import ProjectCreateRequest, ProjectSummary
 from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpdateRequest
 from contextbridge_core.schema.snapshot import ContextSnapshot, TokenEstimate, VersionMeta
 from contextbridge_core.services.auth import AuthService
+from contextbridge_core.services.git import compute_git_state
 from contextbridge_core.services.interfaces import Clock
 
 
@@ -180,27 +195,30 @@ class ContextService:
                 )
             session_rows = AgentSessionRepository(session).list_all(project_id)
             pending_proposals = ProposalRepository(session).count_pending(project_id)
+            conflict_rows = ConflictRepository(session).list_by_status(project_id, "unresolved")
 
         sessions_by_id = {row.id: row for row in session_rows}
         summaries = [self._to_session_summary(row) for row in session_rows]
         meta = self._to_version_meta(project, version, sessions_by_id)
+        open_conflicts = [self._to_conflict_summary(row, sessions_by_id) for row in conflict_rows]
         active_task_ids = [task.id for task in content.tasks if task.status == "active"]
         # AgentSessionRepository.list_all is chronological (ULID order), so the last row is the
         # most recently created session.
         last_agent = cast(AgentKind, session_rows[-1].agent) if session_rows else None
+        now = self._clock.now()
         live = LiveState(
             # A real "what am I working on" signal only when there's exactly one candidate;
             # ambiguity resolution (or a human picking one) is a later phase's concern.
             current_task_id=active_task_ids[0] if len(active_task_ids) == 1 else None,
             sessions=summaries,
             last_agent=last_agent,
-            open_conflicts=[],  # Phase 11
+            open_conflicts=open_conflicts,
             pending_proposals=pending_proposals,
-            git=None,  # Phase 10
+            git=compute_git_state(self._db, project_id, content, now),
             quality=QualityReport(
                 score=0, content_score=0, penalty=0, dimensions=[]
             ),  # Phase 12 (§13)
-            computed_at=self._clock.now(),
+            computed_at=now,
         )
         return ProjectContext(meta=meta, content=content, live=live)
 
@@ -386,6 +404,7 @@ class ContextService:
     ) -> str:
         version_id = new_id("ver")
         token_estimate = estimate_tokens(canonical_json(content))
+        latest_snapshot = GitSnapshotRepository(session).get_latest(project_id)
         ContextVersionRepository(session).add(
             project_id,
             ContextVersion(
@@ -407,7 +426,11 @@ class ContextService:
                 context_quality=0,
                 token_estimate=token_estimate,
                 token_method="heuristic_v1",
-                git_head_at_commit=None,  # Phase 10
+                # The most recently synced HEAD, if any — "what commit was this saved against."
+                # Editing content never triggers a git sync of its own (PLAN §21, R6).
+                git_head_at_commit=latest_snapshot.head_sha
+                if latest_snapshot is not None
+                else None,
                 created_at=now,
             ),
         )
@@ -537,4 +560,21 @@ class ContextService:
             started_at=row.started_at,
             ended_at=row.ended_at,
             summary=row.summary,
+        )
+
+    def _to_conflict_summary(
+        self, row: Conflict, sessions_by_id: dict[str, AgentSession]
+    ) -> ConflictSummary:
+        session_row = sessions_by_id.get(row.session_id) if row.session_id else None
+        return ConflictSummary(
+            id=row.id,
+            kind=row.kind,  # type: ignore[arg-type]
+            entity_type=row.entity_type,
+            entity_id=row.entity_id,
+            entity_key=row.entity_key,
+            existing_value=row.existing_value,
+            incoming_value=row.incoming_value,
+            incoming_evidence=row.incoming_evidence,
+            source_agent=session_row.agent if session_row is not None else None,  # type: ignore[arg-type]
+            detected_at_version=row.detected_at_version,
         )

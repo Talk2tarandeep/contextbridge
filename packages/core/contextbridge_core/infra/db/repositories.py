@@ -29,6 +29,7 @@ from contextbridge_core.infra.db.models import (
     ContextVersion,
     Decision,
     FailedAttempt,
+    GitSnapshot,
     Handoff,
     Import,
     ItemColumns,
@@ -350,6 +351,34 @@ def get_job_by_id(session: Session, job_id: str) -> Job | None:
     return session.get(Job, job_id)
 
 
+class GitSnapshotRepository(ScopedRepository[GitSnapshot]):
+    _model = GitSnapshot
+
+    def get_latest(self, project_id: str) -> GitSnapshot | None:
+        """Ordered by id (a ULID, so lexicographic order is creation order) rather than
+        ``taken_at``: a frozen test clock can give two snapshots the identical timestamp within one
+        rate-limit window, but their ids are always distinct and already in creation order."""
+        stmt = (
+            select(GitSnapshot)
+            .where(GitSnapshot.project_id == project_id)
+            .order_by(GitSnapshot.id.desc())
+            .limit(1)
+        )
+        return self._session.scalars(stmt).one_or_none()
+
+    def prune_old(self, project_id: str, *, keep: int) -> None:
+        """Retention: the newest ``keep`` snapshots per project (PLAN §6.7)."""
+        stmt = (
+            select(GitSnapshot.id)
+            .where(GitSnapshot.project_id == project_id)
+            .order_by(GitSnapshot.id.desc())
+            .offset(keep)
+        )
+        stale_ids = list(self._session.scalars(stmt))
+        if stale_ids:
+            self._session.execute(delete(GitSnapshot).where(GitSnapshot.id.in_(stale_ids)))
+
+
 class ProposalRepository(ScopedRepository[Proposal]):
     _model = Proposal
 
@@ -362,6 +391,24 @@ class ProposalRepository(ScopedRepository[Proposal]):
 
 class ConflictRepository(ScopedRepository[Conflict]):
     _model = Conflict
+
+    def get_unresolved_by_fingerprint(self, project_id: str, fingerprint: str) -> Conflict | None:
+        """Checked before every insert, rather than relying on catching the unique-index violation
+        (PLAN §6's partial unique index on (project_id, fingerprint) WHERE unresolved): this way a
+        transaction with several new conflicts never has to recover from a mid-transaction
+        constraint error just to skip one duplicate."""
+        stmt = select(Conflict).where(
+            Conflict.project_id == project_id,
+            Conflict.fingerprint == fingerprint,
+            Conflict.status == "unresolved",
+        )
+        return self._session.scalars(stmt).one_or_none()
+
+    def list_by_status(self, project_id: str, status: str | None) -> list[Conflict]:
+        stmt = select(Conflict).where(Conflict.project_id == project_id)
+        if status is not None:
+            stmt = stmt.where(Conflict.status == status)
+        return list(self._session.scalars(stmt.order_by(Conflict.id.desc())))
 
 
 class LlmInteractionRepository(ScopedRepository[LlmInteraction]):

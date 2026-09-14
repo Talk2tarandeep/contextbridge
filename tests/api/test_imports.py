@@ -123,9 +123,12 @@ def test_list_imports_returns_every_import_newest_first(
     assert all(row["proposal_id"] for row in listed.json())
 
 
-def test_a_second_import_touching_existing_items_is_review_not_auto(
+def test_a_second_import_deprioritizing_a_task_is_review_not_auto(
     client: TestClient, bridge: LocalContextBridge
 ) -> None:
+    """PLAN §9.5's task transition matrix: active -> pending is a step backwards, so it needs a
+    human (REVIEW `TASK_DEPRIORITIZED`) even though it touches an existing task. (An active -> done
+    forward move is AUTO — the old MVP-1 "touches existing = REVIEW" catch-all is gone.)"""
     sign_in(client, bridge)
     project = create_project(client)
     ids = start_import(client, project["id"]).json()
@@ -138,7 +141,7 @@ def test_a_second_import_touching_existing_items_is_review_not_auto(
     )
 
     second_ids = start_import(
-        client, project["id"], raw_text="## Tasks\n- [done] Implement JWT auth middleware\n"
+        client, project["id"], raw_text="## Tasks\n- [pending] Implement JWT auth middleware\n"
     ).json()
     second_job = wait_for_job(client, second_ids["job_id"])
     second_proposal = client.get(
@@ -146,7 +149,8 @@ def test_a_second_import_touching_existing_items_is_review_not_auto(
     ).json()
     (change,) = second_proposal["changes"]
     assert change["cls"] == "REVIEW"
-    assert change["after"]["status"] == "done"
+    assert change["reason_code"] == "TASK_DEPRIORITIZED"
+    assert change["after"]["status"] == "pending"
 
 
 # ------------------------------------------------------------------ acceptance (4): job polling

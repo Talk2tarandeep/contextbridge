@@ -5,9 +5,10 @@
 ContextBridge gives your AI agents a shared, versioned memory of your project, so you can switch
 between AI tools without starting over.
 
-**Status:** under active development. Phases 1–9 of 20 are done (architecture, toolchain, secure
+**Status:** under active development. Phases 1–11 of 20 are done (architecture, toolchain, secure
 backend, database, context engine, extraction pipeline, semantic diff and restore, handoff v1,
-frontend MVP-1). The full README arrives in Phase 20; the architecture is in
+frontend MVP-1, Git verification, full merge rules and conflict detection) — MVP-1 is complete and
+MVP-2 is underway. The full README arrives in Phase 20; the architecture is in
 [docs/PLAN.md](docs/PLAN.md).
 
 ## Developer quickstart (macOS)
