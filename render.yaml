@@ -25,7 +25,11 @@
 
 databases:
   - name: contextbridge-db
-    plan: starter
+    # Free Postgres expires 30 days after creation (14-day grace period before deletion) and caps
+    # out at 1 GB - fine for a first deploy or a demo, not for anything meant to last. Upgrade to
+    # `starter` in the Render dashboard when this needs to be permanent - no YAML change needed
+    # once the database resource already exists.
+    plan: free
     postgresMajorVersion: "16"
 
 services:
@@ -34,7 +38,10 @@ services:
     runtime: docker
     dockerfilePath: ./docker/api.Dockerfile
     dockerContext: .
-    plan: starter
+    # Free web services spin down after 15 minutes idle (first request after that takes ~1 minute
+    # to wake back up) and cap at 750 instance-hours/month - real limits, not a bug, if the API
+    # feels slow on a cold first request. Switch to `starter` for always-on.
+    plan: free
     region: oregon
     healthCheckPath: /api/v1/health
     envVars:
@@ -82,6 +89,10 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false
     # Cloud mode refuses to start on an outdated schema (`migrate_database`'s own rule) rather
-    # than auto-migrating like local mode does - run this once per deploy, before the web service
-    # picks up new code, e.g. as a Render "pre-deploy command" or a one-off job using the same
-    # image: `python -m contextbridge_api.manage migrate`.
+    # than auto-migrating like local mode does. Free-plan services have no shell/SSH access, so
+    # this can't be run by hand after deploy - preDeployCommand runs it automatically before every
+    # deploy's startCommand, inside the same built image. Render's own docs recommend exactly this
+    # for migrations; documented-uncertain only for whether it's identical under `runtime: docker`
+    # specifically (their reference doesn't say either way) - if the first deploy's logs show this
+    # step failing or being skipped, that's the thing to come back and dig into.
+    preDeployCommand: python -m contextbridge_api.manage migrate
