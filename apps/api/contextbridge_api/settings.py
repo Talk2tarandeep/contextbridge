@@ -1,5 +1,6 @@
 """API adapter settings, read from environment variables prefixed ``CB_API_`` (and ``.env``)."""
 
+import os
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -38,7 +39,13 @@ class ApiSettings(BaseSettings):
     @model_validator(mode="after")
     def _default_public_url(self) -> Self:
         if self.public_url is None:
-            self.public_url = f"http://{self.host}:{self.port}"
+            # Render injects this for every web service — the real https:// public URL, not just
+            # a hostname — so a Render deploy needs no manual CB_API_PUBLIC_URL at all unless a
+            # custom domain overrides it later. Harmless everywhere else: the variable simply
+            # isn't set, and this falls through to the local-dev default.
+            self.public_url = os.environ.get("RENDER_EXTERNAL_URL") or (
+                f"http://{self.host}:{self.port}"
+            )
         self.public_url = self.public_url.rstrip("/")
         return self
 

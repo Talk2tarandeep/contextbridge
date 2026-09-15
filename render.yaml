@@ -17,6 +17,11 @@
 # (apps/web/vercel.json), both under contextbridge.example.com. Render's default *.onrender.com
 # and Vercel's default *.vercel.app are unrelated domains and would silently break sign-in - put
 # custom domains on both services before treating a deploy as done.
+#
+# Deploying on the free default subdomains (*.onrender.com / *.vercel.app) still works for
+# everything except sign-in - health checks, the API surface, and the database are all real and
+# reachable. It's a legitimate way to stand up a first deploy before buying a domain; just know
+# the session cookie won't round-trip cross-origin until both services share a registrable domain.
 
 databases:
   - name: contextbridge-db
@@ -47,15 +52,19 @@ services:
         value: "true"
       - key: CB_API_DEBUG
         value: "false"
-      # Render substitutes this service's own public URL at deploy time.
-      - key: CB_API_PUBLIC_URL
-        fromService:
-          type: web
-          name: contextbridge-api
-          property: host
-      # The web app's real deployed origin (apps/web/vercel.json) - update after its first deploy.
+      # CB_API_PUBLIC_URL is deliberately not set here: apps/api/contextbridge_api/settings.py
+      # falls back to Render's own auto-injected RENDER_EXTERNAL_URL (the real https:// URL,
+      # confirmed against Render's docs - a Blueprint `fromService: property: host` gives only a
+      # *private-network* hostname with no https:// scheme, which would have made cloud mode's
+      # own startup check refuse to boot). Override this only if you add a custom domain later.
+      # The web app's real deployed origin (apps/web/vercel.json) - not knowable until Vercel
+      # assigns one, so this is filled in by hand after the first deploy either way: a custom
+      # domain (e.g. '["https://app.contextbridge.example.com"]') or the free Vercel subdomain
+      # (e.g. '["https://contextbridge-web.vercel.app"]').
       - key: CB_API_WEB_ORIGINS
-        value: '["https://contextbridge.example.com"]'
+        sync: false
+      # This service's own Host header allowlist - its Render-assigned hostname
+      # (e.g. '["contextbridge-api-xxxx.onrender.com"]') or a custom domain once you add one.
       - key: CB_API_ALLOWED_HOSTS
         sync: false
       - key: CB_JWT_SECRET
