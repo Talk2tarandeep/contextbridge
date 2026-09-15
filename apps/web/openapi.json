@@ -1730,6 +1730,45 @@
         "title": "FieldChange",
         "type": "object"
       },
+      "GitCommitUpload": {
+        "additionalProperties": false,
+        "description": "Like ``CommitSummary``, plus the per-commit changed-file list ``COMMIT_REFERENCES_TASK``\nand friends use \u2014 kept as its own upload-only type rather than adding ``files`` to\n``CommitSummary`` itself, which is also the read-side shape embedded in every\n``GitStateSummary`` response and the OpenAPI schema the frontend generates types from.",
+        "properties": {
+          "author_date": {
+            "format": "date-time",
+            "title": "Author Date",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Files",
+            "type": "array"
+          },
+          "sha": {
+            "pattern": "^[0-9a-f]{7,64}$",
+            "title": "Sha",
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "subject",
+          "author_date"
+        ],
+        "title": "GitCommitUpload",
+        "type": "object"
+      },
       "GitCounts": {
         "additionalProperties": false,
         "properties": {
@@ -1868,6 +1907,127 @@
           "message"
         ],
         "title": "GitFinding",
+        "type": "object"
+      },
+      "GitSnapshotUpload": {
+        "additionalProperties": false,
+        "description": "What ``cb git sync`` posts to ``POST /projects/{pid}/git/snapshots`` in cloud mode (PLAN\n\u00a719 Phase 19, \u00a711.2, R3): the CLI runs `git` locally (the server never can \u2014 it has no access\nto a laptop's filesystem) and uploads the same facts ``GitRunner.sync`` would have collected\nserver-side in local mode. Deliberately carries no ``findings`` field: PLAN \u00a711.2 is explicit\nthat \"the server validates sizes and paths and computes findings itself, so an upload can\nnever inject findings\" \u2014 the size caps below match ``GitRunner``'s own (`_MAX_FILES` /\n`_MAX_COMMITS` / `_MAX_COMMIT_FILES`), not the smaller list already trimmed into a rendered\n``GitStateSummary``.",
+        "properties": {
+          "ahead": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ahead"
+          },
+          "behind": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Behind"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "commits_since_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commits Since Count"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GitFileState"
+            },
+            "maxItems": 2000,
+            "title": "Files",
+            "type": "array"
+          },
+          "head_sha": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{7,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
+          "head_subject": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Subject"
+          },
+          "is_detached": {
+            "default": false,
+            "title": "Is Detached",
+            "type": "boolean"
+          },
+          "recent_commits": {
+            "items": {
+              "$ref": "#/components/schemas/GitCommitUpload"
+            },
+            "maxItems": 20,
+            "title": "Recent Commits",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "upstream": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream"
+          }
+        },
+        "title": "GitSnapshotUpload",
         "type": "object"
       },
       "GitStateSummary": {
@@ -6961,6 +7121,58 @@
           }
         },
         "summary": "Get Git State",
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/git/snapshots": {
+      "post": {
+        "operationId": "upload_git_snapshot_api_v1_projects__project_id__git_snapshots_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitSnapshotUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitStateSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Git Snapshot",
         "tags": [
           "git"
         ]

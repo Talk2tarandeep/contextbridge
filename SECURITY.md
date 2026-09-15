@@ -1,5 +1,7 @@
 # Security
 
+See also: [ARCHITECTURE.md §8](ARCHITECTURE.md#8-security) for a one-paragraph summary in context.
+
 ContextBridge's security architecture is defined in [`docs/PLAN.md` §18](docs/PLAN.md#18-security-architecture-applies-to-every-layer-and-every-phase)
 and enforced phase by phase (§19). This document is the Phase 16 (Final Polish) deliverable that
 closes the loop: it re-reads every principle and threat in §18 against the code as it exists today,

@@ -1,6 +1,7 @@
 # Repository development tools, pinned exactly.
 # Transitive dependencies are pinned in constraints.txt (regenerate with `make lock`).
 pytest==9.1.1
+pytest-cov==7.1.0
 mypy==2.3.1
 ruff==0.16.7
 import-linter==2.15

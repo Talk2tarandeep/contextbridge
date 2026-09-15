@@ -535,6 +535,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/git/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Git Snapshot */
+        post: operations["upload_git_snapshot_api_v1_projects__project_id__git_snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/git/sync": {
         parameters: {
             query?: never;
@@ -1509,6 +1526,26 @@ export interface components {
             /** Field */
             field: string;
         };
+        /**
+         * GitCommitUpload
+         * @description Like ``CommitSummary``, plus the per-commit changed-file list ``COMMIT_REFERENCES_TASK``
+         *     and friends use — kept as its own upload-only type rather than adding ``files`` to
+         *     ``CommitSummary`` itself, which is also the read-side shape embedded in every
+         *     ``GitStateSummary`` response and the OpenAPI schema the frontend generates types from.
+         */
+        GitCommitUpload: {
+            /**
+             * Author Date
+             * Format: date-time
+             */
+            author_date: string;
+            /** Files */
+            files?: string[];
+            /** Sha */
+            sha: string;
+            /** Subject */
+            subject: string;
+        };
         /** GitCounts */
         GitCounts: {
             /**
@@ -1565,6 +1602,47 @@ export interface components {
              * @enum {string}
              */
             severity: "info" | "warning" | "error";
+        };
+        /**
+         * GitSnapshotUpload
+         * @description What ``cb git sync`` posts to ``POST /projects/{pid}/git/snapshots`` in cloud mode (PLAN
+         *     §19 Phase 19, §11.2, R3): the CLI runs `git` locally (the server never can — it has no access
+         *     to a laptop's filesystem) and uploads the same facts ``GitRunner.sync`` would have collected
+         *     server-side in local mode. Deliberately carries no ``findings`` field: PLAN §11.2 is explicit
+         *     that "the server validates sizes and paths and computes findings itself, so an upload can
+         *     never inject findings" — the size caps below match ``GitRunner``'s own (`_MAX_FILES` /
+         *     `_MAX_COMMITS` / `_MAX_COMMIT_FILES`), not the smaller list already trimmed into a rendered
+         *     ``GitStateSummary``.
+         */
+        GitSnapshotUpload: {
+            /** Ahead */
+            ahead?: number | null;
+            /** Behind */
+            behind?: number | null;
+            /** Branch */
+            branch?: string | null;
+            /** Commits Since Count */
+            commits_since_count?: number | null;
+            /** Files */
+            files?: components["schemas"]["GitFileState"][];
+            /** Head Sha */
+            head_sha?: string | null;
+            /** Head Subject */
+            head_subject?: string | null;
+            /**
+             * Is Detached
+             * @default false
+             */
+            is_detached: boolean;
+            /** Recent Commits */
+            recent_commits?: components["schemas"]["GitCommitUpload"][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /** Upstream */
+            upstream?: string | null;
         };
         /** GitStateSummary */
         GitStateSummary: {
@@ -3860,6 +3938,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GitStateSummary"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_git_snapshot_api_v1_projects__project_id__git_snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitSnapshotUpload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitStateSummary"];
                 };
             };
             /** @description Validation Error */

@@ -1,5 +1,8 @@
 # ContextBridge MCP server
 
+See also: [ARCHITECTURE.md](ARCHITECTURE.md) for how this adapter fits the rest of the system, and
+[API.md](API.md) for the REST surface a cloud-mode deployment exposes alongside it.
+
 `contextbridge-mcp` is a local, stdio [MCP](https://modelcontextprotocol.io) server. Each process
 is bound to exactly one project (PLAN §15.3) — it never asks you which project to use, because the
 tools have no parameter to name one with.

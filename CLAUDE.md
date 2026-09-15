@@ -21,7 +21,8 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   MVP-2 is complete.** Phase 16 (auth and security hardening) is also done — see its own paragraph
   below and [SECURITY.md](SECURITY.md) for the full threat-model review. Phase 17 (real-time,
   WebSockets), Phase 18 (demo seed and UI polish), and Phase 19 (deployment and cloud mode) are
-  done too — see their own paragraphs below. Final Polish continues with Phase 20.
+  done too — see their own paragraphs below. Phase 20 (documentation and portfolio) is also done —
+  see its own paragraph at the end of this section. **All 20 phases of PLAN §19 are complete.**
   Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
   `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
   `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
@@ -586,11 +587,51 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   Phase 19's four acceptance criteria actually test MCP-over-HTTP, so this is stated as a gap here
   rather than built halfway — the same "document the limit, don't hide it" practice `MCP.md`'s own
   host-compatibility table and Phase 18's Lighthouse gap already follow.
-- **Next: Phase 20, Documentation and portfolio** (README, ARCHITECTURE.md, API.md from the
-  OpenAPI schema, MCP.md, SECURITY.md with residual risks, CONTRIBUTING.md, screenshots and a demo
-  GIF, and measured metrics — token reduction on the demo data, test counts, coverage — that every
-  resume bullet traces back to). Deleting a session must follow ADR-015 item 5 (composite keys are
-  NO ACTION).
+  Phase 20 (documentation and portfolio) closed out Final Polish with new top-level docs, real
+  screenshots, and metrics measured on this exact codebase, not estimated. New files:
+  [ARCHITECTURE.md](ARCHITECTURE.md) (a layer-by-layer tour with two Mermaid diagrams, citing
+  PLAN sections/ADRs/tests for every structural claim), [API.md](API.md) (grouped by resource,
+  generated from `apps/web/openapi.json` — 56 paths, 69 operations), [CONTRIBUTING.md](CONTRIBUTING.md)
+  (setup, architecture rules, conventions, test layout, PR expectations), and a root `LICENSE`
+  (MIT — the landing page already advertised "open source" with nothing backing it, so this closes
+  a real gap rather than adding one speculatively). `docs/screenshots/` holds seven real PNGs and
+  one GIF, all captured from the actual running app against the seeded SentinelPay project — not
+  mockups: a throwaway headless Chromium (Playwright, installed only in the scratch directory this
+  session used, never added to the project's own dependencies) was scripted to sign in through the
+  real one-time-link flow and screenshot the dashboard, overview, context, Git, handoffs, and
+  versions pages; the GIF is five of those frames assembled with Pillow (also scratch-only) since
+  the ffmpeg binary Playwright bundles is a stripped build with no `gif`/`palettegen` filters.
+  Metrics in the README are all regenerable by the command printed next to them: 681 tests (623
+  Python via `pytest --collect-only`, 54 web via `vitest run`), 88% Python line coverage (a new
+  pinned dev-only dependency, `pytest-cov==7.1.0`, added to `requirements/dev.txt` +
+  re-locked into `constraints.txt` — not a production dependency), and a real 38% handoff token
+  reduction (851 vs. 1,377 `heuristic_v1`-estimated tokens) reproduced by re-running `make seed`
+  from scratch, not read off a stale number. `make openapi` was re-run for the first time since
+  Phase 19 added `POST /git/snapshots` — the checked-in `apps/web/openapi.json` and generated
+  `schema.d.ts` had silently drifted from the live schema for one release; both are now current
+  (confirmed with a clean `tsc --noEmit`).
+  **A real bug was found and fixed while verifying this phase's own acceptance criterion**
+  ("a fresh-clone quickstart takes ≤10 commands, verified from a clean checkout"): actually cloning
+  the repo fresh and running `make setup` produced a `.env` that made the local dev server
+  unreachable — `curl /health` returned `HOST_NOT_ALLOWED`. Phase 19's `.env.example` had added a
+  "Cloud mode only" section with **non-empty placeholder values**
+  (`CB_API_PUBLIC_URL=https://api.contextbridge.example.com`,
+  `CB_API_ALLOWED_HOSTS=["api.contextbridge.example.com"]`, `CB_API_COOKIE_SECURE=true`) instead of
+  leaving them empty the way every other cloud-only variable in the same file already does
+  (`CB_JWT_SECRET=`, `CB_DATABASE_URL=`) — `ApiSettings`'s `env_ignore_empty=True` means an empty
+  var is correctly ignored in favor of the local-safe default, but a non-empty one always wins, so
+  a brand-new clone's local-mode server rejected its own `Host: 127.0.0.1` header and would have
+  set a `Secure` cookie the browser refuses to send back over plain `http://`. This had been
+  invisible because the developer's own long-lived `.env` predates Phase 19 and never picked up the
+  new section (`make setup`'s `env` target never overwrites an existing `.env`) — only a genuinely
+  fresh checkout, which the acceptance criterion itself demanded testing, could have surfaced it.
+  Fixed by commenting out those four lines in `.env.example` with an explicit "leave empty for
+  local mode" note; re-verified end to end afterward — fresh `.env`, `curl /health` → `200`, a real
+  sign-in redirect with a correctly-scoped, non-`Secure` cookie, and `make dev-web`'s underlying
+  `vite` command serving the app — before writing "verified" anywhere. `make check` was re-run
+  clean after every change in this phase (lint, mypy --strict, import-linter, 622 pytest + 1
+  skipped, web lint/typecheck/54 tests/build, gitleaks).
+- Deleting a session must follow ADR-015 item 5 (composite keys are NO ACTION).
 - `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
   — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's
   cookie jar drops a `Set-Cookie` whose `Expires` is already in the past). If a whole batch of API
