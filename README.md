@@ -5,13 +5,14 @@
 ContextBridge gives your AI agents a shared, versioned memory of your project, so you can switch
 between AI tools without starting over.
 
-**Status:** under active development. Phases 1–17 of 20 are done (architecture, toolchain, secure
+**Status:** under active development. Phases 1–19 of 20 are done (architecture, toolchain, secure
 backend, database, context engine, extraction pipeline, semantic diff and restore, handoff v1,
 frontend MVP-1, Git verification, full merge rules and conflict detection, compression and the
-quality score, an MCP server, the `cb` CLI, frontend MVP-2, auth/security hardening, and real-time
-WebSockets) — **MVP-1 and MVP-2 are both complete**; Final Polish is underway. See
-[MCP.md](MCP.md) for the MCP server and [SECURITY.md](SECURITY.md) for the threat model. The full
-README arrives in Phase 20; the architecture is in [docs/PLAN.md](docs/PLAN.md).
+quality score, an MCP server, the `cb` CLI, frontend MVP-2, auth/security hardening, real-time
+WebSockets, a demo seed with UI polish, and cloud-mode deployment) — **MVP-1 and MVP-2 are both
+complete**; Final Polish is nearly done. See [MCP.md](MCP.md) for the MCP server and
+[SECURITY.md](SECURITY.md) for the threat model. The full README arrives in Phase 20; the
+architecture is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Developer quickstart (macOS)
 

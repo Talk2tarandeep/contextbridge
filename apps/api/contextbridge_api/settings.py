@@ -28,6 +28,10 @@ class ApiSettings(BaseSettings):
     post_login_redirect: str = "http://127.0.0.1:5173/"
     # Secure cookies need HTTPS; enable in cloud deployments.
     cookie_secure: bool = False
+    # FastAPI's interactive tracebacks on an unhandled exception. Never appropriate once the API
+    # is reachable from outside localhost (PLAN §19 Phase 19 acceptance 4) — see manage.py's
+    # `validate_production_settings`, which refuses to start in cloud mode with this on.
+    debug: bool = False
     max_body_bytes: int = Field(default=256 * 1024, ge=1024)
     max_import_body_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
 

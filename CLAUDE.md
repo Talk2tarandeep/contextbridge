@@ -20,7 +20,8 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   verifies the real state, and 12: MCP lets a compatible agent query context) is demonstrated —
   MVP-2 is complete.** Phase 16 (auth and security hardening) is also done — see its own paragraph
   below and [SECURITY.md](SECURITY.md) for the full threat-model review. Phase 17 (real-time,
-  WebSockets) is done too — see its own paragraph below. Final Polish continues with Phase 18+.
+  WebSockets), Phase 18 (demo seed and UI polish), and Phase 19 (deployment and cloud mode) are
+  done too — see their own paragraphs below. Final Polish continues with Phase 20.
   Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
   `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
   `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
@@ -453,10 +454,143 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   Build list's "falls back to polling" is a slow (15s) poll of `['context', projectId]` that
   `useRealtime` itself runs only while the socket is disconnected — nothing needed a second
   polling path bolted onto a query that never had one.
-- **Next: Phase 18, Demo seed and UI polish** (`cb demo` / `make seed` running the SentinelPay
-  story as real imports through the real pipeline, a fixture repo with an uncommitted file for a
-  Git warning, the ⌘K command palette, keyboard shortcuts, the landing page). Deleting a session
-  must follow ADR-015 item 5 (composite keys are NO ACTION).
+  Phase 18 (demo seed and UI polish) added `cb demo` (`demo/session*.md` + `Makefile`'s `make
+  seed`, both new; `cli/contextbridge_cli/commands/demo_cmds.py`): the SentinelPay story as four
+  *real* imports through the real heuristic pipeline — the same `start_import` ->
+  `run_import_job` -> `get_proposal` -> `apply_proposal` sequence `cb save` uses, not a hand-built
+  fixture — plus a throwaway Git repository (built fresh under the system temp dir on every run,
+  since `GitRunner` refuses any path under `~/.contextbridge`, PLAN §11.1) with one uncommitted
+  file so the dashboard has a real `DONE_TASK_UNCOMMITTED` warning to show, and a *budgeted*
+  stored handoff so "a real token reduction" (acceptance 1) is a measured number, not an unbudgeted
+  1:1 render. **A real bug surfaced and was fixed here, not routed around:** the four transcripts
+  originally carried fabricated `conversation_ended_at` timestamps spread across several fictional
+  past days, for a realistic-looking timeline — but every session is actually *applied* in real
+  time, one right after another, so a later session's fictional past date predated the
+  `status_changed_at` the previous session had just stamped with the real clock. That silently
+  tripped the §9.5 staleness rule (`STALE_IMPORT`) on every task-status candidate, SKIPping every
+  transition while unrelated field updates on the same change (e.g. `related_files`) still applied
+  — invisible in the CLI's own summary output (it only prints the resulting version number, which
+  still advanced normally) and only caught by exporting the seeded context and finding every task
+  stuck at its original status. Fixed by dropping `conversation_ended_at` from the import request
+  entirely (an import with no known date is "treated as current" per the staleness rule itself,
+  PLAN §9.5) while keeping the fabricated dates on the *session's* own `started_at`/`ended_at` —
+  cosmetic only, so the Activity timeline still shows four sessions spread realistically across
+  days. `tests/cli/test_demo_cmds.py` locks in both the status transitions and the budgeted
+  handoff's token reduction so this class of bug can't silently reappear. The frontend got a ⌘K
+  command palette (`apps/web/src/components/CommandPalette.tsx`, `cmdk` via shadcn's `command`
+  component — note `CommandDialog` in this shadcn version does *not* wrap its children in
+  `<Command>` itself, unlike older shadcn releases; forgetting that wrapper crashes cmdk's internal
+  store with `Cannot read properties of undefined (reading 'subscribe')`), mounted once in
+  `AppShell` and toggled globally with `Cmd/Ctrl+K`: search-filtered navigation (global nav, plus
+  the current project's nav section when inside one — both now shared from `lib/nav.ts` rather
+  than living only in `AppShell`), theme switching, and sign-out. `apps/web/src/test/setup.ts`
+  gained `matchMedia`/`ResizeObserver`/`scrollIntoView` stubs jsdom doesn't implement, needed by
+  `next-themes` and `cmdk` respectively — any future test that mounts either will need them too, so
+  they live in the shared setup rather than per-test. The landing page (already built in Phase 9)
+  lost its stale "MVP-1" badge and gained a one-line elevator pitch; a real Lighthouse accessibility
+  run (acceptance 3) has not been executed in this environment — a manual pass (heading hierarchy,
+  landmark regions, `aria-hidden` decorative icons, accessible link/button names) found nothing
+  obviously wrong, but this is the one acceptance criterion this phase does not claim to have
+  verified, consistent with this project's practice of stating a gap rather than a false claim.
+  Phase 19 (deployment and cloud mode) built the second `ContextBridgePort` implementation PLAN
+  §4.3 always planned for: `packages/core/contextbridge_core/remote.py`'s `RemoteContextBridge`,
+  an HTTP client for the REST API — transport only, serializing arguments, calling the matching
+  route with a bearer API token, and parsing the response back into the exact same DTOs
+  `LocalContextBridge` returns. It lives at the top of `contextbridge_core` next to `local.py`
+  (not under `services`/`infra`), so `cli`/`mcp-server` may import it directly — no import-linter
+  contract forbids `contextbridge_core.remote` — the same allowlist reasoning `credentials.py` and
+  Phase 19's own new `git_snapshot.py` already document. A **shared contract test suite**
+  (`tests/contract/`, acceptance 1) parametrizes the same test bodies over both implementations —
+  `RemoteContextBridge` backed by `httpx.ASGITransport`/Starlette's `TestClient` pointed straight
+  at the same in-process app the "local" case uses, so this needs no real server or network I/O —
+  covering projects, the context engine (commit/diff/restore/changes), sessions, a full
+  import-through-apply-proposal flow, handoffs/export, conflicts, and Git (deliberately excluding
+  only the `origin` field, since PLAN §11.2 makes that difference real, not a bug). Every
+  browser-session-shaped port method (local sign-in links, password login/register/refresh/logout,
+  and the two low-level token-validation methods the REST layer calls internally) has no bearer-
+  token equivalent and raises a clear "not available through a remote connection" error instead of
+  faking one — a human mints the token from the signed-in web UI (`POST /auth/tokens`, already
+  built in Phase 13) and hands it to `cb`/MCP, the same bootstrap story local-mode MCP already
+  has. `update_context_from_agent`/`apply_auto_changes` (MCP-only) are two more such stubs: PLAN
+  §15's own diagram routes cloud MCP traffic through Streamable HTTP straight into the API
+  server's *own* in-process `LocalContextBridge` (`/mcp` mounted alongside the REST routes), never
+  through a second network hop via `RemoteContextBridge` — so building that mount is the one Build
+  item this phase does not claim to have finished (see the callout below).
+  `deps.get_actor` now accepts an `Authorization: Bearer <token>` header (via
+  `port.authenticate_token`) alongside the existing session cookie — the mechanism every one of
+  `RemoteContextBridge`'s real calls authenticates with; a request carrying neither is
+  unauthenticated, one carrying the cookie is trusted over the header if somehow both are present.
+  **Git is the one place cloud mode's Local and Remote implementations genuinely differ in
+  substance, not just transport** (PLAN §11.2, R3: "the server never runs git"). A new
+  `GitSnapshotUpload` schema (`schema/live.py`) and top-level `contextbridge_core/git_snapshot.py`
+  (a thin, adapter-importable wrapper around the *same* safety-audited `infra.git.GitRunner` local
+  mode already uses — no duplicated "run git safely" logic) let `RemoteContextBridge.sync_git`
+  collect a snapshot *locally*, on whatever machine `cb` runs on, then upload it through a new
+  port method, `record_git_snapshot`, to a new route, `POST .../git/snapshots`
+  (`GitService.record_snapshot`, sharing a `_store_and_summarize` helper `sync()` was refactored
+  to use too, so the two paths convergence at exactly the point PLAN's "single writer" spirit
+  wants them to). The upload carries no `findings` field — the server always computes those itself
+  from the uploaded facts, so an upload can never inject a finding — and `record_snapshot` never
+  even reads `project.repo_path` for its own missing-important-file check, unlike `sync`, which
+  does (acceptance 3, `tests/api/test_git.py`'s `test_snapshot_upload_ignores_repo_path...`).
+  `GitService.sync` itself now refuses outright in cloud mode (`mode="cloud"` threaded in from
+  `LocalContextBridge.__init__`) rather than merely lacking a `repo_path` to use — a real,
+  testable "cloud mode never runs Git server-side" guard, not just an emergent side effect of no
+  caller ever wiring one up (`test_cloud_mode_refuses_to_run_git_server_side_but_still_accepts_
+  uploads`). `cli/contextbridge_cli/binding.py`'s `open_bridge()` is now mode-aware: local mode
+  builds a `LocalContextBridge` exactly as before; cloud mode reads `CONTEXTBRIDGE_API_URL`/
+  `CONTEXTBRIDGE_API_TOKEN` (the same env-var bootstrap style `CONTEXTBRIDGE_PROJECT` already
+  used) and builds a `RemoteContextBridge`, refusing clearly if either is unset; `owner_actor()`
+  returns a placeholder `Actor` for the remote case since `RemoteContextBridge` never reads it.
+  Two command modules (`context_cmds.py`'s `cb changes`, `mcp_cmds.py`'s `cb mcp install`) read
+  `bridge.settings.data_dir` for their own local bookkeeping (`cli_state`'s "last seen version",
+  `credentials.toml`) — a `LocalContextBridge`-only attribute — and now read a fresh
+  `CoreSettings().data_dir` instead, since that bookkeeping is about *this machine*, not about
+  which bridge implementation is running; `cb mcp install` itself remains a local-mode-shaped
+  command (it wires up a stdio launcher for a Claude Code running on this same machine) and was
+  not otherwise made cloud-aware.
+  Production settings validation (acceptance 4, PLAN's own "the app refuses to start with a
+  default secret or with debug on"): a new `ApiSettings.debug` field (wired into
+  `FastAPI(debug=...)`, previously always `False` with no way to turn it on) and
+  `manage.py`'s `validate_production_settings`, called from `serve()` exactly where
+  `check_bind_host` already is (not from `create_app()`, which every cloud-mode test — including
+  ones that deliberately use insecure settings to test *other* things — also calls) — refuses to
+  start in cloud mode with debug on, insecure cookies, or a non-HTTPS `CB_API_PUBLIC_URL`. There
+  is no default-secret value anywhere in this codebase to accidentally reuse, so "no default
+  secret" was already structural (`CoreSettings._check_secret`, Phase 3/16); this closes the
+  combinatorial half — HTTPS and secure cookies specifically have to hold *together*.
+  Acceptance (2)'s "deployed stack passes a smoke test" is `tests/api/test_cloud_smoke.py`: the
+  full register → project → import → handoff journey against a cloud-mode-configured app through
+  the real HTTP stack — the closest this suite gets to a genuinely deployed instance without a
+  live network and TLS terminator in front of it. `docker/api.Dockerfile` (multi-stage; the
+  runtime image installs only `contextbridge-core` + `contextbridge-api`, never `cli`/
+  `mcp-server`, and deliberately has no `git` binary at all — cloud mode never runs it, so the
+  image that can't is one more guarantee on top of the code-level refusal above), `render.yaml`
+  (a Render Blueprint: the API as a Docker web service plus a managed Postgres database — Neon
+  works equally well per PLAN §4.5, swap one `CB_DATABASE_URL` secret for it), and
+  `apps/web/vercel.json` (the SPA, with a catch-all rewrite to `index.html` for client-side
+  routing) round out the Build list. **One real, easy-to-miss deployment requirement is called out
+  explicitly in `render.yaml`'s own comments, not left implicit:** the session cookie is
+  `SameSite=Strict` (PLAN R11), so the browser only attaches it to a request whose page shares the
+  API's *registrable domain* — Render's default `*.onrender.com` and Vercel's default
+  `*.vercel.app` are unrelated domains and would silently break sign-in; both services need custom
+  domains under one shared domain (e.g. `app.` and `api.` subdomains of the same domain) before a
+  deploy is actually done, not just live.
+  **Honestly not built this phase:** the MCP Streamable HTTP endpoint (`/mcp` mounted on the API
+  server, PLAN §15's own diagram). Building it properly means either moving the tool/resource/
+  prompt definitions Phase 13 built in the `mcp-server` adapter into a shared location both
+  `apps/api` and `mcp-server` could import, or accepting real duplication between the stdio and
+  HTTP transports — import-linter's "adapters are independent of each other" contract forbids
+  `apps/api` importing `contextbridge_mcp` directly, and neither option is a change to make
+  speculatively, under time pressure, without the user's say on which tradeoff they want. None of
+  Phase 19's four acceptance criteria actually test MCP-over-HTTP, so this is stated as a gap here
+  rather than built halfway — the same "document the limit, don't hide it" practice `MCP.md`'s own
+  host-compatibility table and Phase 18's Lighthouse gap already follow.
+- **Next: Phase 20, Documentation and portfolio** (README, ARCHITECTURE.md, API.md from the
+  OpenAPI schema, MCP.md, SECURITY.md with residual risks, CONTRIBUTING.md, screenshots and a demo
+  GIF, and measured metrics — token reduction on the demo data, test counts, coverage — that every
+  resume bullet traces back to). Deleting a session must follow ADR-015 item 5 (composite keys are
+  NO ACTION).
 - `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
   — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's
   cookie jar drops a `Set-Cookie` whose `Expires` is already in the past). If a whole batch of API

@@ -51,6 +51,7 @@ from contextbridge_core.schema.imports import (
     RejectProposalRequest,
 )
 from contextbridge_core.schema.live import (
+    GitSnapshotUpload,
     GitStateSummary,
     ProjectContext,
     QualityReport,
@@ -125,6 +126,7 @@ class LocalContextBridge:
             # per project is exactly the PLAN §11.2 "one sync per 10s per project" rule.
             limiter=InMemoryRateLimiter(self.clock),
             events=self.events,
+            mode=settings.mode,
         )
         self._imports = ImportService(
             self.database,
@@ -380,6 +382,11 @@ class LocalContextBridge:
 
     def sync_git(self, actor: Actor, project_id: str) -> GitStateSummary:
         return self._git.sync(actor, project_id)
+
+    def record_git_snapshot(
+        self, actor: Actor, project_id: str, snapshot: GitSnapshotUpload
+    ) -> GitStateSummary:
+        return self._git.record_snapshot(actor, project_id, snapshot)
 
     # ------------------------------------------------------------------ conflicts
     def list_conflicts(

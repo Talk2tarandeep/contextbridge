@@ -36,6 +36,7 @@ from contextbridge_core.schema.imports import (
     RejectProposalRequest,
 )
 from contextbridge_core.schema.live import (
+    GitSnapshotUpload,
     GitStateSummary,
     ProjectContext,
     QualityReport,
@@ -166,6 +167,13 @@ class ContextBridgePort(Protocol):
     # Git verification (PLAN §11, §14.1)
     def get_git_state(self, actor: Actor, project_id: str) -> GitStateSummary | None: ...
     def sync_git(self, actor: Actor, project_id: str) -> GitStateSummary: ...
+    # Cloud mode only (PLAN §19 Phase 19, §11.2, R3): `LocalContextBridge` stores an
+    # already-collected snapshot; `RemoteContextBridge` never calls this directly (only the REST
+    # route's own `LocalContextBridge` does) — `RemoteContextBridge.sync_git` instead collects the
+    # snapshot locally and POSTs it to `/git/snapshots`, this method's REST counterpart.
+    def record_git_snapshot(
+        self, actor: Actor, project_id: str, snapshot: GitSnapshotUpload
+    ) -> GitStateSummary: ...
 
     # Conflicts (PLAN §9.9, §14.1)
     def list_conflicts(

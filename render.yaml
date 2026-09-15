@@ -1,0 +1,78 @@
+# Render Blueprint for ContextBridge's cloud mode (PLAN §19 Phase 19, §4.5).
+#
+# Deploys the API as a Docker web service plus a managed Postgres database - Neon works equally
+# well (PLAN §4.5 lists either); swap the `databases` block below for a Neon `CB_DATABASE_URL`
+# secret if you'd rather use that. The web app (apps/web) is a static SPA and belongs on Vercel
+# instead (see apps/web/vercel.json) - Render's static-site product would work too, but Vercel is
+# what apps/web/vercel.json already targets, so this blueprint only covers the API and its
+# database.
+#
+# `render blueprint launch` (or the Render dashboard's "New from Blueprint") reads this file.
+# Every CB_API_* value below matches apps/api/contextbridge_api/settings.py's env_prefix; every
+# plain CB_* value matches packages/core/contextbridge_core/settings.py's.
+#
+# IMPORTANT - cookies need a shared domain: the session cookie is SameSite=Strict (PLAN R11), so
+# the browser only sends it from a page whose HOST shares this API's *registrable domain* - e.g.
+# api.contextbridge.example.com here and app.contextbridge.example.com for the Vercel deploy
+# (apps/web/vercel.json), both under contextbridge.example.com. Render's default *.onrender.com
+# and Vercel's default *.vercel.app are unrelated domains and would silently break sign-in - put
+# custom domains on both services before treating a deploy as done.
+
+databases:
+  - name: contextbridge-db
+    plan: starter
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: contextbridge-api
+    runtime: docker
+    dockerfilePath: ./docker/api.Dockerfile
+    dockerContext: .
+    plan: starter
+    region: oregon
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: CB_MODE
+        value: cloud
+      - key: CB_API_HOST
+        value: 0.0.0.0
+      - key: CB_API_PORT
+        value: "8787"
+      # Secure cookies + HTTPS are mandatory in cloud mode (validate_production_settings refuses
+      # to start otherwise, PLAN §19 Phase 19 acceptance 4). Render terminates TLS in front of
+      # this service and forwards plain HTTP, so the app itself only needs to know the *public*
+      # URL is https:// and to mark its own cookies Secure - it does not terminate TLS itself.
+      - key: CB_API_COOKIE_SECURE
+        value: "true"
+      - key: CB_API_DEBUG
+        value: "false"
+      # Render substitutes this service's own public URL at deploy time.
+      - key: CB_API_PUBLIC_URL
+        fromService:
+          type: web
+          name: contextbridge-api
+          property: host
+      # The web app's real deployed origin (apps/web/vercel.json) - update after its first deploy.
+      - key: CB_API_WEB_ORIGINS
+        value: '["https://contextbridge.example.com"]'
+      - key: CB_API_ALLOWED_HOSTS
+        sync: false
+      - key: CB_JWT_SECRET
+        generateValue: true
+      - key: CB_DATABASE_URL
+        fromDatabase:
+          name: contextbridge-db
+          property: connectionString
+      - key: CB_LOG_FORMAT
+        value: json
+      - key: CB_LOG_LEVEL
+        value: INFO
+      # Optional: set in the Render dashboard if you want server-side extraction beyond the
+      # offline heuristic provider (PLAN §5). Never required.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+    # Cloud mode refuses to start on an outdated schema (`migrate_database`'s own rule) rather
+    # than auto-migrating like local mode does - run this once per deploy, before the web service
+    # picks up new code, e.g. as a Render "pre-deploy command" or a one-off job using the same
+    # image: `python -m contextbridge_api.manage migrate`.

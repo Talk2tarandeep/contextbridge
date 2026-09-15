@@ -16,6 +16,7 @@ import typer
 from contextbridge_cli.commands import (
     conflicts_cmds,
     context_cmds,
+    demo_cmds,
     entities,
     git_cmds,
     handoff_cmds,
@@ -37,6 +38,7 @@ app.add_typer(project.app)
 app.add_typer(context_cmds.app)
 app.add_typer(save_cmds.app)
 app.add_typer(handoff_cmds.app)
+app.add_typer(demo_cmds.app)
 
 app.add_typer(entities.tasks_app, name="tasks")
 app.add_typer(entities.decisions_app, name="decisions")

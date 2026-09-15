@@ -133,6 +133,42 @@ class GitStateSummary(CBModel):
         return self
 
 
+class GitCommitUpload(CBModel):
+    """Like ``CommitSummary``, plus the per-commit changed-file list ``COMMIT_REFERENCES_TASK``
+    and friends use — kept as its own upload-only type rather than adding ``files`` to
+    ``CommitSummary`` itself, which is also the read-side shape embedded in every
+    ``GitStateSummary`` response and the OpenAPI schema the frontend generates types from."""
+
+    sha: GitSha
+    subject: Text300
+    author_date: UTCDateTime
+    files: list[RelPath] = Field(default_factory=list, max_length=50)
+
+
+class GitSnapshotUpload(CBModel):
+    """What ``cb git sync`` posts to ``POST /projects/{pid}/git/snapshots`` in cloud mode (PLAN
+    §19 Phase 19, §11.2, R3): the CLI runs `git` locally (the server never can — it has no access
+    to a laptop's filesystem) and uploads the same facts ``GitRunner.sync`` would have collected
+    server-side in local mode. Deliberately carries no ``findings`` field: PLAN §11.2 is explicit
+    that "the server validates sizes and paths and computes findings itself, so an upload can
+    never inject findings" — the size caps below match ``GitRunner``'s own (`_MAX_FILES` /
+    `_MAX_COMMITS` / `_MAX_COMMIT_FILES`), not the smaller list already trimmed into a rendered
+    ``GitStateSummary``.
+    """
+
+    branch: Text200 | None = None
+    is_detached: bool = False
+    head_sha: GitSha | None = None
+    head_subject: Text300 | None = None
+    upstream: Text200 | None = None
+    ahead: NonNegativeInt | None = None
+    behind: NonNegativeInt | None = None
+    files: list[GitFileState] = Field(default_factory=list, max_length=2000)
+    recent_commits: list[GitCommitUpload] = Field(default_factory=list, max_length=20)
+    commits_since_count: NonNegativeInt | None = None
+    truncated: bool = False
+
+
 QualityDimensionName = Literal[
     "goal_clarity",
     "current_state",

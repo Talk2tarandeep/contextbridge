@@ -92,6 +92,7 @@ def create_app(
     app = FastAPI(
         title="ContextBridge API",
         version=__version__,
+        debug=api_settings.debug,
         docs_url=f"{API_PREFIX}/docs",
         redoc_url=None,
         openapi_url=f"{API_PREFIX}/openapi.json",

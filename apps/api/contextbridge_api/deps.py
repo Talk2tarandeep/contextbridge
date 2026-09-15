@@ -32,10 +32,22 @@ def get_request_context(request: Request) -> RequestContext:
 
 
 def get_actor(request: Request, port: Annotated[ContextBridgePort, Depends(get_port)]) -> Actor:
-    token = request.cookies.get(SESSION_COOKIE)
-    if not token:
-        raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, "Sign in to continue.")
-    return port.authenticate_session(token)
+    """The browser (local and cloud web UI) authenticates with the ``cb_session`` cookie. A
+    non-browser caller — ``RemoteContextBridge`` (PLAN §19 Phase 19: the CLI and MCP server in
+    cloud mode) — has no cookie jar and authenticates with a bearer API token instead, the same
+    token ``authenticate_token`` already validates for every other caller of that method. The
+    cookie is checked first since it is the overwhelmingly common case (every browser request);
+    a request carrying neither is unauthenticated, and one carrying both trusts the cookie, since
+    only a same-origin browser page can ever attach it.
+    """
+    session_token = request.cookies.get(SESSION_COOKIE)
+    if session_token:
+        return port.authenticate_session(session_token)
+    authorization = request.headers.get("authorization", "")
+    scheme, _, bearer_token = authorization.partition(" ")
+    if scheme.lower() == "bearer" and bearer_token:
+        return port.authenticate_token(bearer_token)
+    raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, "Sign in to continue.")
 
 
 PortDep = Annotated[ContextBridgePort, Depends(get_port)]

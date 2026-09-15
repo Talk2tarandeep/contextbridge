@@ -26,10 +26,15 @@ export default function Landing() {
   return (
     <main className="mx-auto flex min-h-svh max-w-4xl flex-col justify-center gap-10 px-6 py-16">
       <header className="space-y-4">
-        <Badge variant="secondary">MVP-1</Badge>
+        <Badge variant="secondary">Local-first · open source</Badge>
         <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">ContextBridge</h1>
         <p className="max-w-xl text-lg text-muted-foreground">
           Move your work, not your explanation.
+        </p>
+        <p className="max-w-xl text-base text-muted-foreground">
+          A versioned, Git-verified record of your project&apos;s goals, decisions, tasks, and
+          failed approaches - so any AI coding assistant can pick up exactly where the last one
+          left off.
         </p>
       </header>
 

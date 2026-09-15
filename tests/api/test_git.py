@@ -8,8 +8,14 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from contextbridge_core.local import LocalContextBridge
+from contextbridge_api.main import create_app
+from contextbridge_api.settings import ApiSettings
+from contextbridge_core.local import LocalContextBridge, migrate_database
+from contextbridge_core.settings import CoreSettings
 from tests.api.conftest import WEB, sign_in
+from tests.helpers import ManualClock
+
+BASE = "http://127.0.0.1:8787"
 
 
 def envelope(response: Any) -> dict[str, Any]:
@@ -405,3 +411,128 @@ def test_a_viewer_cannot_sync(
     response = sync(other, project["id"])
     assert response.status_code == 403
     assert envelope(response)["code"] == "PERMISSION_DENIED"
+
+
+# ------------------------------------------------------------------ PLAN §19 Phase 19: cloud
+# snapshot upload (``POST .../git/snapshots``) never runs `git` server-side and ignores repo_path.
+
+
+def upload_snapshot(client: TestClient, project_id: str, **overrides: Any) -> Any:
+    body: dict[str, Any] = {
+        "branch": "main",
+        "is_detached": False,
+        "head_sha": "a" * 40,
+        "head_subject": "Wire the WebSocket client",
+        "ahead": 0,
+        "behind": 0,
+        "files": [{"path": "auth.py", "index": ".", "worktree": "M"}],
+        "recent_commits": [],
+        "truncated": False,
+        **overrides,
+    }
+    return client.post(
+        f"/api/v1/projects/{project_id}/git/snapshots", json=body, headers={"Origin": WEB}
+    )
+
+
+def test_snapshot_upload_stores_a_cli_upload_origin_snapshot(
+    client: TestClient, bridge: LocalContextBridge
+) -> None:
+    sign_in(client, bridge)
+    project = create_project(client)  # no repo_path at all: cloud mode never needs one
+
+    response = upload_snapshot(client, project["id"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["origin"] == "cli_upload"
+    assert body["branch"] == "main"
+    assert body["head_sha"] == "a" * 40
+    assert body["counts"]["unstaged"] == 1
+
+    read_back = get_git(client, project["id"])
+    assert read_back.json()["snapshot_id"] == body["snapshot_id"]
+
+
+def test_snapshot_upload_ignores_repo_path_even_when_one_is_set(
+    client: TestClient, bridge: LocalContextBridge, tmp_path: Path
+) -> None:
+    """Acceptance (3): a server that happened to have *some* directory at the project's
+    `repo_path` must never consult it for a `cli_upload` snapshot — only the uploaded `files` list
+    may drive findings. Regression coverage for the exact class of bug this design forbids: this
+    same directory would trigger `DONE_TASK_UNCOMMITTED` if the server mistakenly ran `sync`'s own
+    repo-reading logic against it instead of trusting the upload."""
+    repo = _init_repo(tmp_path)
+    _commit_file(repo, "auth.py", "print('v1')\n", "init")
+
+    sign_in(client, bridge)
+    project = create_project(client, repo_path=str(repo))
+
+    added = commit_ops(
+        client, project["id"], 1,
+        [{
+            "op": "add_item", "section": "tasks",
+            "fields": {"title": "Ship it", "status": "done", "related_files": ["auth.py"]},
+        }],
+    )  # fmt: skip
+    assert added.status_code == 200, added.text
+
+    (repo / "auth.py").write_text("print('v2')\n", encoding="utf-8")  # a real uncommitted change
+
+    # The uploaded snapshot claims a completely different, clean file set - if the server were
+    # reading `repo_path` itself, it would find `auth.py` dirty and raise DONE_TASK_UNCOMMITTED
+    # anyway; since it must ignore `repo_path`, only the uploaded facts below matter.
+    response = upload_snapshot(client, project["id"], files=[])
+    assert response.status_code == 200, response.text
+    findings = response.json()["findings"]
+    assert not any(f["code"] == "DONE_TASK_UNCOMMITTED" for f in findings)
+
+
+def test_snapshot_upload_is_rate_limited_to_once_per_ten_seconds(
+    client: TestClient, bridge: LocalContextBridge
+) -> None:
+    sign_in(client, bridge)
+    project = create_project(client)
+
+    first = upload_snapshot(client, project["id"])
+    assert first.status_code == 200, first.text
+    second = upload_snapshot(client, project["id"])
+    assert second.status_code == 429
+    assert envelope(second)["code"] == "RATE_LIMITED"
+
+
+def test_cloud_mode_refuses_to_run_git_server_side_but_still_accepts_uploads(
+    tmp_path: Path, database_url: str, clock: ManualClock
+) -> None:
+    """Acceptance (3): `POST .../git/sync` (the server-runs-git path) must be refused outright in
+    cloud mode - not merely "have no repo_path to use" - while `POST .../git/snapshots` (the
+    CLI-upload path) keeps working normally."""
+    settings = CoreSettings(  # type: ignore[call-arg]
+        _env_file=None, mode="cloud", jwt_secret="s" * 32, data_dir=tmp_path,
+        database_url=database_url,
+    )  # fmt: skip
+    migrate_database(settings)
+    bridge = LocalContextBridge(settings, clock=clock)
+    try:
+        app = create_app(api_settings=ApiSettings(_env_file=None), port=bridge)  # type: ignore[call-arg]
+        client = TestClient(
+            app, base_url=BASE, raise_server_exceptions=False, follow_redirects=False
+        )
+        client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "a@example.com",
+                "password": "correct horse battery staple",
+                "display_name": "A",
+            },
+            headers={"Origin": WEB},
+        )
+        project = create_project(client)
+
+        refused = sync(client, project["id"])
+        assert refused.status_code == 422, refused.text
+
+        uploaded = upload_snapshot(client, project["id"])
+        assert uploaded.status_code == 200, uploaded.text
+        assert uploaded.json()["origin"] == "cli_upload"
+    finally:
+        bridge.close()

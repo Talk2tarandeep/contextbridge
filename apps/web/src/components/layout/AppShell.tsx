@@ -1,45 +1,14 @@
-import {
-  Activity,
-  ArrowLeftRight,
-  FileDown,
-  FolderKanban,
-  GitBranch,
-  History,
-  LayoutDashboard,
-  LogOut,
-  Radio,
-  Settings,
-  ShieldAlert,
-  UploadCloud,
-} from 'lucide-react'
-import type { ComponentType } from 'react'
+import { LogOut, Settings } from 'lucide-react'
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
 import { useLogout, useMe, useProject } from '@/api/hooks'
+import { CommandPalette } from '@/components/CommandPalette'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import { globalNav, projectNav, type NavItem as NavItemData } from '@/lib/nav'
 import { cn } from '@/lib/utils'
 
-const globalNav = [
-  { to: '/app/projects', label: 'Projects', icon: FolderKanban },
-  { to: '/app/mcp', label: 'MCP', icon: Radio },
-]
-
-function projectNav(projectId: string) {
-  const base = `/app/p/${projectId}`
-  return [
-    { to: `${base}/overview`, label: 'Overview', icon: LayoutDashboard },
-    { to: `${base}/context`, label: 'Context', icon: ArrowLeftRight },
-    { to: `${base}/import`, label: 'Import', icon: UploadCloud },
-    { to: `${base}/versions`, label: 'Versions', icon: History },
-    { to: `${base}/handoffs`, label: 'Handoffs', icon: FileDown },
-    { to: `${base}/conflicts`, label: 'Conflicts', icon: ShieldAlert },
-    { to: `${base}/git`, label: 'Git', icon: GitBranch },
-    { to: `${base}/activity`, label: 'Activity', icon: Activity },
-  ]
-}
-
-function NavItem({ to, label, icon: Icon }: { to: string; label: string; icon: ComponentType<{ className?: string }> }) {
+function NavItem({ to, label, icon: Icon }: NavItemData) {
   return (
     <NavLink
       to={to}
@@ -92,7 +61,7 @@ export function AppShell() {
       </aside>
       <div className="flex flex-col">
         <header className="flex items-center justify-between border-b px-6 py-3">
-          <div />
+          <CommandPalette />
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <Avatar className="size-8">

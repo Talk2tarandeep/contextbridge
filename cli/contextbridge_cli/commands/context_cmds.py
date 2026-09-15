@@ -21,6 +21,7 @@ from contextbridge_cli.rendering import (
 from contextbridge_cli.yaml_edit import dump_content_for_edit, ops_from_edit, parse_edited_content
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.schema.content import ITEM_SECTIONS
+from contextbridge_core.settings import CoreSettings
 
 app = typer.Typer(help="Read and edit the project's context.")
 
@@ -125,12 +126,13 @@ def changes(
     with open_bridge() as bridge:
         actor = owner_actor(bridge)
         project_id = resolve_project_id(bridge, explicit_slug=project)
+        data_dir = CoreSettings().data_dir
         if since is not None:
             since_version = since
         else:
-            since_version = cli_state.get_last_seen(bridge.settings.data_dir, project_id) or 1
+            since_version = cli_state.get_last_seen(data_dir, project_id) or 1
         result = bridge.changes_since(actor, project_id, since_version)
-        cli_state.set_last_seen(bridge.settings.data_dir, project_id, result.to_version)
+        cli_state.set_last_seen(data_dir, project_id, result.to_version)
     console.print(f"Changes {result.since_version} -> {result.to_version}:")
     render_diff(result.diff)
     if result.sessions:

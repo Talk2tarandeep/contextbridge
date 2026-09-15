@@ -12,6 +12,7 @@ from contextbridge_cli.errors import handle_errors
 from contextbridge_cli.mcp_install import VERIFIED_CLIENTS, install
 from contextbridge_cli.rendering import console
 from contextbridge_core.schema.auth import TokenPermission
+from contextbridge_core.settings import CoreSettings
 
 app = typer.Typer(help="MCP server setup (PLAN §15).")
 
@@ -39,7 +40,7 @@ def mcp_install(
     with open_bridge() as bridge:
         actor = owner_actor(bridge)
         result = install(
-            bridge, actor, slug=project, repo_dir=repo_dir, data_dir=bridge.settings.data_dir,
+            bridge, actor, slug=project, repo_dir=repo_dir, data_dir=CoreSettings().data_dir,
             client=client, permission=permission,
         )  # fmt: skip
     console.print(f"[green]Wrote {result.mcp_json_path}[/green]")
