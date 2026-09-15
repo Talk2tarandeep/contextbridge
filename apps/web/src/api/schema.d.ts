@@ -690,6 +690,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/imports/package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Package
+         * @description Restore/migrate from a ``.contextbridge.json`` export (PLAN §7.7). Synchronous, unlike
+         *     ``start_import``: there's no provider call to wait on, only the same candidate scan and merge
+         *     classification an ordinary import runs - a proposal, not a direct write.
+         */
+        post: operations["import_package_api_v1_projects__project_id__imports_package_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/imports/{import_id}": {
         parameters: {
             query?: never;
@@ -2048,6 +2070,16 @@ export interface components {
             kind: "requirement" | "constraint" | "current_state" | "next_action" | "preference";
             /** Message */
             message?: string | null;
+        };
+        /**
+         * PackageImportRequest
+         * @description The raw ``.contextbridge.json`` text (PLAN §7.7) - a string, not a parsed object, so the
+         *     5 MB size check and the integrity-hash check both happen against exactly the bytes that were
+         *     uploaded, before any parsing.
+         */
+        PackageImportRequest: {
+            /** Raw Package */
+            raw_package: string;
         };
         /** PackageIntegrity */
         PackageIntegrity: {
@@ -4300,6 +4332,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportStartResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_package_api_v1_projects__project_id__imports_package_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackageImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalView"];
                 };
             };
             /** @description Validation Error */

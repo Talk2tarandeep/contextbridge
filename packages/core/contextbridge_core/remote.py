@@ -391,6 +391,11 @@ class RemoteContextBridge:
             "MCP-only; cloud mode's MCP transport calls the server in-process instead"
         )
 
+    def import_package(self, actor: Actor, project_id: str, raw_package: str) -> ProposalView:
+        return ProposalView.model_validate(
+            self._post(f"/projects/{project_id}/imports/package", {"raw_package": raw_package})
+        )
+
     # ------------------------------------------------------------------ handoffs and export
 
     def render_context(

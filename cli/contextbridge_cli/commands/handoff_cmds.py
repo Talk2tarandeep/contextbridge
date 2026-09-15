@@ -10,15 +10,17 @@ import typer
 from pydantic import ValidationError
 
 from contextbridge_cli.binding import open_bridge, owner_actor, resolve_project_id
+from contextbridge_cli.commands.save_cmds import _interactive_review
 from contextbridge_cli.errors import handle_errors
 from contextbridge_cli.options import PROJECT_OPTION
-from contextbridge_cli.rendering import console, err_console
+from contextbridge_cli.rendering import console, err_console, render_proposal
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.schema.handoff import (
     HandoffCreateRequest,
     HandoffValidateRequest,
     ValidationCheck,
 )
+from contextbridge_core.schema.imports import ApplyProposalRequest, ConflictChoice
 from contextbridge_core.schema.package import ContextPackage
 from contextbridge_core.schema.primitives import HandoffTarget
 
@@ -125,12 +127,25 @@ def export_(
 
 @app.command(name="import")
 @handle_errors
-def import_(file: Path) -> None:
-    """Validate a ``.contextbridge.json`` package.
+def import_(
+    file: Path,
+    yes: bool = typer.Option(False, "--yes", help="Non-interactive: auto-apply AUTO changes only"),
+    validate_only: bool = typer.Option(
+        False,
+        "--validate-only",
+        help="Only check the file is a well-formed package; propose nothing",
+    ),
+    release_quarantine: list[str] = typer.Option(
+        [], "--release-quarantine", help="Quarantined change ids to apply anyway"
+    ),
+    project: str | None = PROJECT_OPTION,
+) -> None:
+    """Restore or migrate a project from a ``.contextbridge.json`` package (PLAN §7.7).
 
-    Applying an imported package into a project's context is not implemented yet (PLAN §16.3
-    lists the command; the merge path for packages is a roadmap item, same as MCP's, per MCP.md)
-    - this only checks that the file is a well-formed, non-corrupted package.
+    The package is untrusted input, same as a pasted conversation: it goes through the same
+    candidate scan and §9 merge classifier, producing a proposal you review and apply - never a
+    direct write. Useful to move a project's content to a fresh deployment (e.g. local -> cloud),
+    since the two never share a database.
     """
     if not file.is_file():
         raise ContextBridgeError(ErrorCode.VALIDATION_ERROR, f"{file} does not exist.")
@@ -146,7 +161,33 @@ def import_(file: Path) -> None:
         f"[green]{file} is a valid package[/green]: project '{package.meta.project_name}', "
         f"version {package.meta.version}, {package.content.item_count()} item(s)."
     )
-    console.print(
-        "[yellow]Applying an imported package into a project isn't implemented yet - "
-        "this only validated the file.[/yellow]"
-    )
+    if validate_only:
+        return
+
+    with open_bridge() as bridge:
+        actor = owner_actor(bridge)
+        project_id = resolve_project_id(bridge, explicit_slug=project)
+        proposal = bridge.import_package(actor, project_id, text)
+        render_proposal(proposal)
+
+        if yes:
+            selected = [change.id for change in proposal.changes if change.cls == "AUTO"]
+            conflict_choices: dict[str, ConflictChoice] = {}
+        else:
+            selected, conflict_choices = _interactive_review(proposal)
+        for change_id in release_quarantine:
+            if change_id not in selected:
+                selected.append(change_id)
+
+        if not selected and not conflict_choices:
+            console.print("[dim]Nothing selected to apply. It stays a pending proposal.[/dim]")
+            return
+
+        apply_result = bridge.apply_proposal(
+            actor, project_id, proposal.id,
+            ApplyProposalRequest(
+                selected_change_ids=selected, released_quarantine_ids=list(release_quarantine),
+                conflict_choices=conflict_choices,
+            ),
+        )  # fmt: skip
+    console.print(f"[green]Applied. New version: {apply_result.version}.[/green]")

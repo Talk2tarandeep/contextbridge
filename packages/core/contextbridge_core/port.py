@@ -140,6 +140,7 @@ class ContextBridgePort(Protocol):
     def apply_auto_changes(
         self, actor: Actor, project_id: str, proposal_id: str
     ) -> AgentUpdateResult: ...
+    def import_package(self, actor: Actor, project_id: str, raw_package: str) -> ProposalView: ...
 
     # Handoffs and export (PLAN §12, §14.1)
     def render_context(

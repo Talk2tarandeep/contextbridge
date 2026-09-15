@@ -271,9 +271,11 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   [sync]` bare-form shorthand, because Typer's group-level vs subcommand-level option parsing makes
   a shared `--project` ambiguous about which side of the optional subcommand name it belongs on.
   `cb import FILE` validates a `.contextbridge.json` package (parses it, reports its integrity
-  check's own result) but does not apply it — the package-import merge path doesn't exist at the
-  core level yet, exactly the gap MCP.md already documents for MCP's own package-import path, so
-  the CLI is honest about the same gap rather than faking a different behavior. `cb server` shells
+  check's own result), then — since Phase 20 closed this gap — restores/migrates it: the same
+  package-content-to-`ExtractionResult` conversion pattern `domain/agent_changes.py` already uses
+  for MCP (`domain/package_import.py`), through the ordinary §9 merge classifier and proposal
+  review, never a direct write (`--validate-only` keeps the old parse-only behavior; `--yes`
+  auto-applies the AUTO-class result, matching `cb save`). `cb server` shells
   out to `python -m contextbridge_api.manage serve` (a process boundary, not an import, so it stays
   outside the adapter-independence contract) and forwards only `--port`, matching that command's
   actual signature — there is no `--host` override, on purpose: PLAN §18.8 fixes local mode to
@@ -601,7 +603,7 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   real one-time-link flow and screenshot the dashboard, overview, context, Git, handoffs, and
   versions pages; the GIF is five of those frames assembled with Pillow (also scratch-only) since
   the ffmpeg binary Playwright bundles is a stripped build with no `gif`/`palettegen` filters.
-  Metrics in the README are all regenerable by the command printed next to them: 681 tests (623
+  Metrics in the README are all regenerable by the command printed next to them: 694 tests (640
   Python via `pytest --collect-only`, 54 web via `vitest run`), 88% Python line coverage (a new
   pinned dev-only dependency, `pytest-cov==7.1.0`, added to `requirements/dev.txt` +
   re-locked into `constraints.txt` — not a production dependency), and a real 38% handoff token
@@ -631,6 +633,33 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   `vite` command serving the app — before writing "verified" anywhere. `make check` was re-run
   clean after every change in this phase (lint, mypy --strict, import-linter, 622 pytest + 1
   skipped, web lint/typecheck/54 tests/build, gitleaks).
+- **Post-Phase-20: the `.contextbridge.json` package-apply path** (previously a documented gap in
+  both `CLAUDE.md`'s Phase 14 paragraph and `MCP.md`) is now built, closing the real scenario
+  Phase 20's own README metrics only described: moving a project's content to a fresh deployment
+  (e.g. local → cloud) that shares no database with the original. `domain/package_import.py`'s
+  `package_content_to_extraction` converts a package's `ContextContent` into an `ExtractionResult`
+  — the same pattern `domain/agent_changes.py` already uses for MCP — so the exact same §9 `merge`
+  classifier reviews a restore as it would any import: a fresh project classifies everything AUTO;
+  restoring into one that has since diverged correctly holds contradictions as REVIEW/CONFLICT,
+  proven by importing a package whose decision value contradicts the destination project's own.
+  Every text field is redacted (`domain/redact.py`) as it's converted, per PLAN §7.7's "every text
+  field is re-scanned for injection and secrets" — `tests/domain/test_package_import.py` locks
+  this down directly with a real secret in a task title and a decision reason. Only *active*
+  decisions convert (a package's `content.decisions` carries the full supersede chain, and the
+  merge classifier isn't built to replay history through candidates — that's what version restore
+  is for); every other section converts regardless of status, matching what a snapshot restore
+  should mean. `ImportService.import_package` is synchronous (no provider call, unlike a text
+  import) and never creates an `imports` row — its `raw_bytes` could legitimately exceed that
+  table's existing 2 MB `CHECK` constraint (packages are capped at 5 MB per §7.7, sized for the
+  fuller metadata a package carries), so it follows the same `import_id=None` precedent MCP
+  proposals already use rather than touching that constraint. New port method `import_package`
+  (`POST /projects/{id}/imports/package`, wired in both `LocalContextBridge` and
+  `RemoteContextBridge` — proven equivalent by a new `tests/contract/` case) backs a rewritten
+  `cb import FILE [--yes|--validate-only] [--release-quarantine]`, reusing `save_cmds.py`'s
+  `_interactive_review` rather than duplicating it. Verified for real, not just in tests: exported
+  the actual local SentinelPay project via `cb export`, created a brand-new empty project, ran
+  `cb import ... --yes`, and confirmed in the browser that all 6 tasks landed with their exact
+  original statuses and the quality score came out within 1 point of the source project's.
 - Deleting a session must follow ADR-015 item 5 (composite keys are NO ACTION).
 - `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
   — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's

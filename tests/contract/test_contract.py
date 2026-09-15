@@ -161,6 +161,31 @@ def test_handoff_validate_create_list_get_and_export(contract_bridge: ContractBr
     assert package.meta.project_id == project_id
 
 
+def test_import_package_restores_content_into_a_different_project(
+    contract_bridge: ContractBridge,
+) -> None:
+    cb = contract_bridge
+    source_id = _create_project(cb, slug="pkg-source")
+    cb.port.commit_context(
+        cb.actor, source_id, base_version=1,
+        ops=[AddItem(section="tasks", fields={"title": "Restore me", "status": "active"})],
+    )  # fmt: skip
+    package = cb.port.export(cb.actor, source_id)
+
+    dest_id = _create_project(cb, slug="pkg-dest")
+    proposal = cb.port.import_package(cb.actor, dest_id, package.model_dump_json())
+    assert proposal.status == "pending"
+    auto_ids = [c.id for c in proposal.changes if c.cls == "AUTO"]
+    assert auto_ids
+
+    applied = cb.port.apply_proposal(
+        cb.actor, dest_id, proposal.id, ApplyProposalRequest(selected_change_ids=auto_ids)
+    )
+    assert applied.version == 2
+    dest_context = cb.port.get_context(cb.actor, dest_id)
+    assert any(t.title == "Restore me" for t in dest_context.content.tasks)
+
+
 def test_conflicts_list_is_empty_for_a_fresh_project(contract_bridge: ContractBridge) -> None:
     cb = contract_bridge
     project_id = _create_project(cb)

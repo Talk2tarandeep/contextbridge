@@ -2,6 +2,7 @@
 pipeline, jobs, and proposal review/apply, plus the phase's security acceptance criteria.
 """
 
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -389,3 +390,64 @@ def test_a_viewer_cannot_start_an_import(client: TestClient, bridge: LocalContex
     response = start_import(other, project["id"])
     assert response.status_code == 403
     assert envelope(response)["code"] == "PERMISSION_DENIED"
+
+
+# ------------------------------------------------------------------ package import (PLAN §7.7)
+
+
+def test_importing_a_package_through_http_restores_it_into_a_fresh_project(
+    client: TestClient, bridge: LocalContextBridge
+) -> None:
+    sign_in(client, bridge)
+    source = create_project(client, name="Source", slug="source")
+    started = start_import(client, source["id"])
+    job = wait_for_job(client, started.json()["job_id"])
+    proposal = client.get(f"/api/v1/projects/{source['id']}/proposals/{job['result_ref']}").json()
+    client.post(
+        f"/api/v1/projects/{source['id']}/proposals/{job['result_ref']}/apply",
+        json={"selected_change_ids": [c["id"] for c in proposal["changes"]]},
+        headers={"Origin": WEB},
+    )
+    export = client.get(f"/api/v1/projects/{source['id']}/export")
+    assert export.status_code == 200, export.text
+    raw_package = export.text
+
+    dest = create_project(client, name="Dest", slug="dest")
+    response = client.post(
+        f"/api/v1/projects/{dest['id']}/imports/package",
+        json={"raw_package": raw_package},
+        headers={"Origin": WEB},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "pending"
+    assert body["counts"]["auto"] > 0
+    assert body["counts"]["conflict"] == 0
+
+    selected = [c["id"] for c in body["changes"] if c["cls"] == "AUTO"]
+    applied = client.post(
+        f"/api/v1/projects/{dest['id']}/proposals/{body['id']}/apply",
+        json={"selected_change_ids": selected},
+        headers={"Origin": WEB},
+    )
+    assert applied.status_code == 200, applied.text
+
+    dest_context = client.get(f"/api/v1/projects/{dest['id']}/context").json()
+    assert dest_context["content"]["project"]["goal"]["text"]
+
+
+def test_importing_a_tampered_package_is_rejected(
+    client: TestClient, bridge: LocalContextBridge
+) -> None:
+    sign_in(client, bridge)
+    project = create_project(client)
+    export = client.get(f"/api/v1/projects/{project['id']}/export").json()
+    export["integrity"]["content_hash"] = "0" * 64
+
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/imports/package",
+        json={"raw_package": json.dumps(export)},
+        headers={"Origin": WEB},
+    )
+    assert response.status_code == 422, response.text
+    assert envelope(response)["code"] == "VALIDATION_ERROR"

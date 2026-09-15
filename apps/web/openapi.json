@@ -3288,6 +3288,23 @@
         "title": "NoteCreateRequest",
         "type": "object"
       },
+      "PackageImportRequest": {
+        "additionalProperties": false,
+        "description": "The raw ``.contextbridge.json`` text (PLAN \u00a77.7) - a string, not a parsed object, so the\n5 MB size check and the integrity-hash check both happen against exactly the bytes that were\nuploaded, before any parsing.",
+        "properties": {
+          "raw_package": {
+            "maxLength": 5246976,
+            "minLength": 1,
+            "title": "Raw Package",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_package"
+        ],
+        "title": "PackageImportRequest",
+        "type": "object"
+      },
       "PackageIntegrity": {
         "additionalProperties": false,
         "properties": {
@@ -7665,6 +7682,59 @@
           }
         },
         "summary": "Start Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/imports/package": {
+      "post": {
+        "description": "Restore/migrate from a ``.contextbridge.json`` export (PLAN \u00a77.7). Synchronous, unlike\n``start_import``: there's no provider call to wait on, only the same candidate scan and merge\nclassification an ordinary import runs - a proposal, not a direct write.",
+        "operationId": "import_package_api_v1_projects__project_id__imports_package_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Package",
         "tags": [
           "imports"
         ]

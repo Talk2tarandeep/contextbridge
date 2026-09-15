@@ -12,6 +12,7 @@ from contextbridge_core.schema.imports import (
     ImportCreateRequest,
     ImportStartResult,
     ImportView,
+    PackageImportRequest,
     ProposalView,
     RejectProposalRequest,
 )
@@ -32,6 +33,16 @@ def start_import(
     # background task and is discarded once the pipeline has cleaned and redacted it.
     background_tasks.add_task(port.run_import_job, result.import_id, result.job_id, body.raw_text)
     return result
+
+
+@router.post("/imports/package", status_code=201)
+def import_package(
+    project_id: str, body: PackageImportRequest, actor: ActorDep, port: PortDep
+) -> ProposalView:
+    """Restore/migrate from a ``.contextbridge.json`` export (PLAN §7.7). Synchronous, unlike
+    ``start_import``: there's no provider call to wait on, only the same candidate scan and merge
+    classification an ordinary import runs - a proposal, not a direct write."""
+    return port.import_package(actor, project_id, body.raw_package)
 
 
 @router.get("/imports")

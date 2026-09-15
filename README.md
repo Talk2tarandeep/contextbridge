@@ -82,10 +82,10 @@ Every number below is generated, not estimated — regenerate any of them with t
 
 | Metric | Value | How to reproduce |
 |---|---|---|
-| Automated tests | **681** (623 Python + 54 web) | `make test` · `cd apps/web && npx vitest run` |
+| Automated tests | **694** (640 Python + 54 web) | `make test` · `cd apps/web && npx vitest run` |
 | Python line coverage | **88%** | `.venv/bin/python -m pytest --cov=packages/core/contextbridge_core --cov=apps/api/contextbridge_api --cov=cli/contextbridge_cli --cov=mcp-server/contextbridge_mcp` |
 | Handoff token reduction (seeded demo) | **38%** (851 vs. 1,377 tokens, both `heuristic_v1`-estimated) | `make seed`, then open the project's Handoffs page, or `cb handoff --target chatgpt --project sentinelpay --budget 700` |
-| REST surface | **56 paths, 69 operations** | `make openapi`, see [API.md](API.md) |
+| REST surface | **57 paths, 70 operations** | `make openapi`, see [API.md](API.md) |
 | Architecture decisions recorded | **15 ADRs** | [`docs/adr/`](docs/adr/) |
 | Architecture contracts enforced | **3** (adapters may not import core internals; core layering; adapters are independent of each other) | `make imports` |
 
@@ -160,7 +160,7 @@ Built solo, phase by phase, each phase fully tested before the next started:
   CSRF, DNS rebinding, prompt injection, secret leakage, refresh-token replay.
 - **Dual deployment modes on one codebase** — local SQLite with zero setup, or a hosted Postgres
   deployment (Docker, Render, Vercel) — sharing every line of business logic.
-- 681 automated tests, 88% Python coverage, and a habit — visible throughout `CLAUDE.md`'s own
+- 694 automated tests, 88% Python coverage, and a habit — visible throughout `CLAUDE.md`'s own
   phase-by-phase notes — of stating what's *not* yet verified (a manual MCP host trial, a
   Lighthouse audit, a Docker build in this sandbox) instead of claiming untested ground as done.
 

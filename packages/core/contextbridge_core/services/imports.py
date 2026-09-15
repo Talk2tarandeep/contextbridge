@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import structlog
+from pydantic import ValidationError
 
 from contextbridge_core.domain import injection
 from contextbridge_core.domain.agent_changes import agent_changes_to_extraction
@@ -25,6 +26,7 @@ from contextbridge_core.domain.merge import (
     op_from_entity,
     to_context_op,
 )
+from contextbridge_core.domain.package_import import package_content_to_extraction
 from contextbridge_core.domain.redact import redact
 from contextbridge_core.domain.tokens import estimate_tokens
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
@@ -51,6 +53,7 @@ from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.extraction import ExtractionResult
 from contextbridge_core.schema.imports import (
     MAX_IMPORT_BYTES,
+    MAX_PACKAGE_BYTES,
     ApplyProposalRequest,
     ApplyResult,
     ImportCreateRequest,
@@ -64,6 +67,7 @@ from contextbridge_core.schema.imports import (
 from contextbridge_core.schema.mcp import AgentUpdateRequest, AgentUpdateResult
 from contextbridge_core.schema.merge import MergeCounts, ProposedChange
 from contextbridge_core.schema.ops import ContextOp
+from contextbridge_core.schema.package import ContextPackage
 from contextbridge_core.schema.text import sanitize_text
 from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.context import ContextService
@@ -513,6 +517,55 @@ class ImportService:
             proposal_id=proposal_id, auto_applied=auto_applied, pending_review=pending_review,
             conflicts=conflicts, new_version=new_version,
         )  # fmt: skip
+
+    # ------------------------------------------------------------------ package import (§7.7)
+
+    def import_package(self, actor: Actor, project_id: str, raw_package: str) -> ProposalView:
+        """Restore or migrate a project from a ``.contextbridge.json`` export (PLAN §7.7): a
+        package is untrusted input like any other, so it never writes directly - it goes through
+        the same candidate scan and the same §9 ``merge`` classifier an ordinary import uses,
+        ending in a ``pending`` proposal (``source_kind='file_import'``) for review and apply,
+        exactly like ``get_proposal``/``apply_proposal`` already handle. A fresh, empty project
+        classifies everything ``AUTO``; restoring into a project that has since diverged holds
+        the contradictions for REVIEW/CONFLICT exactly as if they'd arrived via chat - restoring
+        your own backup is not a license to skip the review a stranger's import would get.
+        """
+        self._auth.authorize(actor, project_id, Action.PROPOSE)
+        raw_bytes = len(raw_package.encode("utf-8"))
+        if raw_bytes > MAX_PACKAGE_BYTES:
+            raise ContextBridgeError(
+                ErrorCode.VALIDATION_ERROR,
+                f"Package is {raw_bytes} bytes, over the {MAX_PACKAGE_BYTES}-byte limit.",
+            )
+        try:
+            package = ContextPackage.model_validate_json(raw_package)
+        except ValidationError as exc:
+            raise ContextBridgeError(
+                ErrorCode.VALIDATION_ERROR, f"Not a valid ContextBridge package: {exc}"
+            ) from exc
+
+        extraction = package_content_to_extraction(package.content)
+        scan = scan_candidates(extraction)
+        now = self._clock.now()
+        with self._db.transaction() as session:
+            head = SqlContentStore(session).load(project_id)
+            head_row = ContextHeadRepository(session).get(project_id)
+            base_version = head_row.head_number if head_row is not None else 1
+            changes = merge(head, extraction, MergeContext(), scan.flagged_refs)
+            counts = _summarize(changes, [])
+
+            proposal_id = new_id("prp")
+            row = Proposal(
+                id=proposal_id, project_id=project_id, import_id=None, session_id=None,
+                source_kind="file_import", base_version=base_version,
+                extraction=extraction.model_dump(mode="json"),
+                changes=[change.model_dump(mode="json") for change in changes],
+                counts=counts.model_dump(mode="json"), status="pending",
+                applied_version_id=None, decided_by_user_id=None,
+                created_at=now, decided_at=None, expires_at=now + timedelta(days=14),
+            )  # fmt: skip
+            ProposalRepository(session).add(project_id, row)
+        return _to_proposal_view(row)
 
     # ------------------------------------------------------------------ reads
 

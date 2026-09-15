@@ -18,6 +18,9 @@ ProposalStatus = Literal[
 # 2 MB, matching §6.6's `imports.raw_bytes` CHECK and the API's import body-size limit (§18.8).
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
 
+# 5 MB, PLAN §7.7's cap on an uploaded .contextbridge.json package.
+MAX_PACKAGE_BYTES = 5 * 1024 * 1024
+
 
 class InjectionFindingView(CBModel):
     rule: str = Field(min_length=1, max_length=40)
@@ -41,6 +44,14 @@ class ImportCreateRequest(CBModel):
 class ImportStartResult(CBModel):
     import_id: str
     job_id: str
+
+
+class PackageImportRequest(CBModel):
+    """The raw ``.contextbridge.json`` text (PLAN §7.7) - a string, not a parsed object, so the
+    5 MB size check and the integrity-hash check both happen against exactly the bytes that were
+    uploaded, before any parsing."""
+
+    raw_package: str = Field(min_length=1, max_length=MAX_PACKAGE_BYTES + 4096)
 
 
 class ImportView(CBModel):

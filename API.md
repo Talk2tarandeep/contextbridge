@@ -8,7 +8,7 @@ The definitive, always-current source is the live OpenAPI schema:
   `make openapi` (also regenerates the frontend's generated TypeScript client,
   `apps/web/src/api/schema.d.ts`, so the two can never drift apart).
 
-This document is a human-readable index over that schema: **56 paths, 69 operations**, generated
+This document is a human-readable index over that schema: **57 paths, 70 operations**, generated
 2026-09-15 from `apps/web/openapi.json`. If a route below and the live schema ever disagree, the
 schema is right — regenerate this table's source with `make openapi` and re-check.
 
@@ -98,6 +98,7 @@ authorization floor from `AuthService.authorize()` (PLAN §18.4) — `READ` < `P
 | Method | Path | Action | What it does |
 |---|---|---|---|
 | GET/POST | `/imports` | READ / PROPOSE | List imports; start one (chunk → scan → extract, as a background job) |
+| POST | `/imports/package` | PROPOSE | Restore/migrate from a `.contextbridge.json` export (PLAN §7.7) — synchronous, ends in a proposal like any other import |
 | GET | `/imports/{id}` | READ | One import's status and resulting proposal id |
 | GET | `/jobs/{id}` | READ | Poll a background job (import or otherwise) |
 | GET | `/proposals/{id}` | READ | The classified changes (AUTO / REVIEW / CONFLICT / QUARANTINE) |

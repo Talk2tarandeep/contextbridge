@@ -45,9 +45,12 @@ and only a clean `AUTO`-class addition can auto-apply — and only if the projec
 possible duplicate, a status conflict, a reopened task without an explicit signal — sits as a
 pending proposal for a human to review, exactly like an import.
 
-**Not yet built:** "Publish for MCP" (`contextbridge://project/handoff/latest` always returns a
-placeholder) and the `.contextbridge.json`-package import path — both roadmap items, not silently
-skipped.
+"Publish for MCP" (`POST/DELETE /projects/{id}/handoffs/{hid}/publish`) shipped in Phase 15 —
+`contextbridge://project/handoff/latest` now serves the published handoff's real content, falling
+back to a placeholder only when nothing has been published yet. The `.contextbridge.json` package
+import path (`cb import`, `POST /projects/{id}/imports/package`) shipped in Phase 20 — restoring
+or migrating a project's content from an export, through the same merge classifier and proposal
+review every other import uses (never a direct write). See [API.md](API.md) for the route.
 
 ## Security
 

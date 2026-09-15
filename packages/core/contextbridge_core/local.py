@@ -334,6 +334,9 @@ class LocalContextBridge:
     ) -> AgentUpdateResult:
         return self._imports.apply_auto_changes(actor, project_id, proposal_id)
 
+    def import_package(self, actor: Actor, project_id: str, raw_package: str) -> ProposalView:
+        return self._imports.import_package(actor, project_id, raw_package)
+
     # ------------------------------------------------------------------ handoffs and export
     def render_context(
         self, actor: Actor, project_id: str, *, target: HandoffTarget, budget_tokens: int | None
