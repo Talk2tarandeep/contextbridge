@@ -12,6 +12,9 @@ dependencies = [
   "contextbridge-core",
   "fastapi>=0.141,<0.142",
   "uvicorn>=0.52,<0.53",
+  # uvicorn's own WebSocket protocol implementation (PLAN §19 Phase 17's `WS /ws`) — without it,
+  # uvicorn silently falls back to rejecting every upgrade request with a 404.
+  "websockets>=17,<18",
 ]
 
 [tool.hatch.build.targets.wheel]

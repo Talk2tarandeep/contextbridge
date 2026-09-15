@@ -17,6 +17,7 @@ MARK: Final = "[REDACTED:{}]"
 # Order matters: more specific prefixes first (sk-ant- before sk-).
 _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     ("contextbridge_token", re.compile(r"\bcbt_[A-Za-z0-9_-]{20,100}")),
+    ("contextbridge_refresh_token", re.compile(r"\bcbr_[A-Za-z0-9_-]{20,100}")),
     ("contextbridge_login_code", re.compile(r"\bcbl_[A-Za-z0-9_-]{20,100}")),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,300}")),
     ("openai_key", re.compile(r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,300}")),

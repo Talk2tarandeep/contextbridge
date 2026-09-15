@@ -34,6 +34,30 @@ class LoginLinkRecord:
 
 
 @dataclass(frozen=True)
+class RefreshTokenRecord:
+    """A rotating refresh token (PLAN §18.3 cloud mode, §19 Phase 16 acceptance 2).
+
+    ``family_id`` is the ``id`` of the first token issued at login; every token minted by
+    rotating that chain keeps the same ``family_id``. Presenting a token whose ``revoked_at`` is
+    already set means either the legitimate rotation already happened (expected) or someone else
+    is replaying a stolen token (reuse) — the caller cannot tell which, so the whole family is
+    revoked on any reuse, forcing a fresh sign-in (PLAN's accepted trade-off).
+    """
+
+    id: str
+    user_id: str
+    family_id: str
+    token_hash: str
+    expires_at: datetime
+    revoked_at: datetime | None
+    created_at: datetime
+
+
+def is_refresh_usable(token: RefreshTokenRecord, now: datetime) -> bool:
+    return token.revoked_at is None and token.expires_at > now
+
+
+@dataclass(frozen=True)
 class ApiTokenRecord:
     """A project-scoped (MCP) or unscoped (CLI/other) API token (PLAN §6.4, §15.4, §18.4)."""
 

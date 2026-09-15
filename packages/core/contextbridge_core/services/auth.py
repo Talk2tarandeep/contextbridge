@@ -4,7 +4,7 @@ Error messages are deliberately generic so they do not reveal whether an account
 project exists.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Final, cast
 
 import structlog
@@ -12,10 +12,12 @@ import structlog
 from contextbridge_core.domain.auth import (
     ApiTokenRecord,
     LoginLinkRecord,
+    RefreshTokenRecord,
     UserRecord,
     after_failed_login,
     after_successful_login,
     is_locked,
+    is_refresh_usable,
     is_token_usable,
     password_problem,
 )
@@ -25,12 +27,14 @@ from contextbridge_core.ids import new_id
 from contextbridge_core.infra.security import (
     API_TOKEN_PREFIX,
     LOGIN_CODE_PREFIX,
+    REFRESH_TOKEN_PREFIX,
     InvalidSessionToken,
     decode_session,
     encode_session,
     hash_password,
     new_api_token,
     new_login_code,
+    new_refresh_token,
     new_session_id,
     sha256_hex,
     verify_password,
@@ -51,10 +55,12 @@ from contextbridge_core.schema.tokens import (
 )
 from contextbridge_core.services.interfaces import (
     ApiTokenStore,
+    AuditWriter,
     Clock,
     LoginLinkStore,
     MembershipReader,
     RateLimiter,
+    RefreshTokenStore,
     UserStore,
 )
 from contextbridge_core.settings import CoreSettings
@@ -109,6 +115,8 @@ class AuthService:
         limiter: RateLimiter,
         clock: Clock,
         tokens: ApiTokenStore,
+        refresh_tokens: RefreshTokenStore,
+        audit: AuditWriter,
     ) -> None:
         self._settings = settings
         self._secret = secret
@@ -118,6 +126,8 @@ class AuthService:
         self._limiter = limiter
         self._clock = clock
         self._tokens = tokens
+        self._refresh_tokens = refresh_tokens
+        self._audit = audit
 
     # ------------------------------------------------------------------ users
     def ensure_local_owner(self) -> UserInfo:
@@ -179,6 +189,17 @@ class AuthService:
                 updated_at=now,
             )
         )
+        self._audit.record(
+            new_id("aud"),
+            None,
+            actor_kind="user",
+            actor_user_id=info.id,
+            actor_token_id=None,
+            action="auth.user_registered",
+            now=now,
+            entity_type="user",
+            entity_id=info.id,
+        )
         log.info("auth.user_created", user_id=info.id)
         return info
 
@@ -218,7 +239,22 @@ class AuthService:
         log.info(
             "auth.login_succeeded", method="login_link", user_id=user.id, request_id=ctx.request_id
         )
-        return self._issue_session(user)
+        now = self._clock.now()
+        self._audit.record(
+            new_id("aud"),
+            None,
+            actor_kind="user",
+            actor_user_id=user.id,
+            actor_token_id=None,
+            action="auth.login_succeeded",
+            now=now,
+            entity_type="user",
+            entity_id=user.id,
+            request_id=ctx.request_id,
+            ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+        )
+        return self._issue_session(user, now=now)
 
     # ------------------------------------------------------------------ password sign-in
     def login_with_password(self, email: str, password: str, ctx: RequestContext) -> SessionIssued:
@@ -231,6 +267,7 @@ class AuthService:
             log.warning(
                 "auth.login_failed", reason="locked", user_id=user.id, request_id=ctx.request_id
             )
+            self._audit_login_failed(user.id, now, ctx)
             raise ContextBridgeError(
                 ErrorCode.ACCOUNT_LOCKED,
                 "Too many failed sign-in attempts. Try again later.",
@@ -246,13 +283,47 @@ class AuthService:
             if user is not None:
                 self._users.save(after_failed_login(user, now))
             log.warning("auth.login_failed", reason="bad_credentials", request_id=ctx.request_id)
+            self._audit_login_failed(user.id if user is not None else None, now, ctx)
             raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_PASSWORD)
         user = after_successful_login(user, now)
         self._users.save(user)
         log.info(
             "auth.login_succeeded", method="password", user_id=user.id, request_id=ctx.request_id
         )
-        return self._issue_session(user)
+        self._audit.record(
+            new_id("aud"),
+            None,
+            actor_kind="user",
+            actor_user_id=user.id,
+            actor_token_id=None,
+            action="auth.login_succeeded",
+            now=now,
+            entity_type="user",
+            entity_id=user.id,
+            request_id=ctx.request_id,
+            ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+        )
+        if self._settings.mode != "cloud":
+            return self._issue_session(user)
+        family_id = new_id("rft")
+        return self._issue_session_with_refresh(user, family_id, now)
+
+    def _audit_login_failed(self, user_id: str | None, now: datetime, ctx: RequestContext) -> None:
+        self._audit.record(
+            new_id("aud"),
+            None,
+            actor_kind="user" if user_id is not None else "system",
+            actor_user_id=user_id,
+            actor_token_id=None,
+            action="auth.login_failed",
+            now=now,
+            entity_type="user",
+            entity_id=user_id,
+            request_id=ctx.request_id,
+            ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+        )
 
     # ------------------------------------------------------------------ sessions
     def authenticate_session(self, token: str) -> Actor:
@@ -309,6 +380,17 @@ class AuthService:
             client_kind=request.client_kind,
             scope_project_id=request.scope_project_id,
         )
+        self._audit.record(
+            new_id("aud"),
+            request.scope_project_id,
+            actor_kind=actor.kind,
+            actor_user_id=actor.user_id,
+            actor_token_id=actor.token_id,
+            action="auth.token_created",
+            now=now,
+            entity_type="token",
+            entity_id=record.id,
+        )
         return TokenCreated(token=raw, summary=_to_token_summary(record))
 
     def list_tokens(self, actor: Actor) -> list[TokenSummary]:
@@ -322,8 +404,20 @@ class AuthService:
         record = self._tokens.get(token_id)
         if record is None or record.user_id != actor.user_id:
             raise ContextBridgeError(ErrorCode.NOT_FOUND, "Token not found.")
-        self._tokens.revoke(token_id, self._clock.now())
+        now = self._clock.now()
+        self._tokens.revoke(token_id, now)
         log.info("auth.token_revoked", user_id=actor.user_id, token_id=token_id)
+        self._audit.record(
+            new_id("aud"),
+            record.scope_project_id,
+            actor_kind=actor.kind,
+            actor_user_id=actor.user_id,
+            actor_token_id=actor.token_id,
+            action="auth.token_revoked",
+            now=now,
+            entity_type="token",
+            entity_id=token_id,
+        )
 
     def authenticate_token(self, token: str) -> Actor:
         """Resolve a bearer/CLI/MCP token to an ``Actor`` (PLAN §15.4's "Actor" row): hash lookup,
@@ -357,20 +451,109 @@ class AuthService:
             log.warning(
                 "authz.denied", project_id=project_id, action=action.value, reason="not_visible"
             )
+            self._audit_denied(actor, project_id, action)
             raise ContextBridgeError(ErrorCode.NOT_FOUND, "Project not found.")
         if not is_allowed(role, action, actor.token_permission):
             log.warning(
                 "authz.denied", project_id=project_id, action=action.value, reason="insufficient"
             )
+            self._audit_denied(actor, project_id, action)
             raise ContextBridgeError(
                 ErrorCode.PERMISSION_DENIED,
                 f"Your access to this project does not allow the '{action.value}' action.",
             )
 
-    # ------------------------------------------------------------------ helpers
-    def _issue_session(self, user: UserRecord) -> SessionIssued:
+    def _audit_denied(self, actor: Actor, project_id: str, action: Action) -> None:
+        """PLAN §18.4: "Every denial is written to the audit log as authz.denied."
+
+        The ``audit_logs.project_id`` column is a real foreign key, but this fires precisely when
+        ``project_id`` might not exist (the "not visible" branch covers both "no such project"
+        and "exists, but you may not see it" on purpose, so a caller cannot tell them apart) — so
+        the attempted id goes in ``entity_id`` (a plain column, no FK) instead, never in the FK
+        column itself.
+        """
+        self._audit.record(
+            new_id("aud"),
+            None,
+            actor_kind=actor.kind,
+            actor_user_id=actor.user_id,
+            actor_token_id=actor.token_id,
+            action="authz.denied",
+            now=self._clock.now(),
+            entity_type="project",
+            entity_id=project_id,
+        )
+
+    # ------------------------------------------------------------------ refresh tokens (PLAN
+    # §18.3 cloud mode, §19 Phase 16 acceptance 2)
+    def refresh_session(self, refresh_token: str, ctx: RequestContext) -> SessionIssued:
+        """Rotate a refresh token: the presented token is revoked and a new access token plus a
+        new refresh token (same family) are issued. Presenting a token that is already revoked —
+        because it was already rotated, or because it was stolen and the thief is replaying it —
+        cannot be told apart, so *any* reuse revokes the whole family (acceptance 2), forcing a
+        fresh sign-in."""
+        self._rate_limit("refresh", ctx)
+        malformed = not refresh_token.startswith(REFRESH_TOKEN_PREFIX) or (
+            len(refresh_token) > MAX_CODE_LENGTH
+        )
+        if malformed:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_SESSION)
         now = self._clock.now()
-        expires_at = now + timedelta(minutes=self._settings.session_ttl_minutes)
+        record = self._refresh_tokens.get_by_hash(sha256_hex(refresh_token))
+        if record is None:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_SESSION)
+        if record.revoked_at is not None:
+            log.warning(
+                "auth.refresh_reuse_detected", user_id=record.user_id, family_id=record.family_id
+            )
+            self._refresh_tokens.revoke_family(record.family_id, now)
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_SESSION)
+        if not is_refresh_usable(record, now):
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_SESSION)
+        user = self._users.get(record.user_id)
+        if user is None or not user.is_active:
+            raise ContextBridgeError(ErrorCode.UNAUTHENTICATED, _BAD_SESSION)
+        self._refresh_tokens.revoke(record.id, now)
+        log.info("auth.session_refreshed", user_id=user.id, family_id=record.family_id)
+        return self._issue_session_with_refresh(user, record.family_id, now)
+
+    def logout(self, refresh_token: str | None) -> None:
+        """Best-effort: revokes the refresh token family so the tab that just signed out cannot
+        be silently resumed by replaying a refresh token captured earlier. Unknown or malformed
+        tokens are ignored rather than reported, the same as every other auth failure here."""
+        if refresh_token is None or not refresh_token.startswith(REFRESH_TOKEN_PREFIX):
+            return
+        record = self._refresh_tokens.get_by_hash(sha256_hex(refresh_token))
+        if record is not None:
+            self._refresh_tokens.revoke_family(record.family_id, self._clock.now())
+
+    def _issue_session_with_refresh(
+        self, user: UserRecord, family_id: str, now: datetime
+    ) -> SessionIssued:
+        refresh_expires_at = now + timedelta(days=self._settings.refresh_ttl_days)
+        raw_refresh = new_refresh_token()
+        self._refresh_tokens.add(
+            RefreshTokenRecord(
+                id=new_id("rft"),
+                user_id=user.id,
+                family_id=family_id,
+                token_hash=sha256_hex(raw_refresh),
+                expires_at=refresh_expires_at,
+                revoked_at=None,
+                created_at=now,
+            )
+        )
+        session = self._issue_session(user, now=now, ttl_minutes=self._settings.access_ttl_minutes)
+        return session.model_copy(
+            update={"refresh_token": raw_refresh, "refresh_expires_at": refresh_expires_at}
+        )
+
+    # ------------------------------------------------------------------ helpers
+    def _issue_session(
+        self, user: UserRecord, *, now: datetime | None = None, ttl_minutes: int | None = None
+    ) -> SessionIssued:
+        now = now or self._clock.now()
+        expires_at = now + timedelta(minutes=ttl_minutes or self._settings.session_ttl_minutes)
         token = encode_session(
             self._secret,
             user_id=user.id,

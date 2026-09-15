@@ -1,5 +1,5 @@
-"""SQLAlchemy models for every PLAN §6 table used in MVP-1 and MVP-2 (``refresh_tokens`` arrives in
-Phase 16). Amendments are in ADR-015.
+"""SQLAlchemy models for every PLAN §6 table used in MVP-1, MVP-2 and Final Polish. Amendments are
+in ADR-015.
 
 Conventions (§6.1):
 - ids are prefixed ULIDs generated in the core, never by the database;
@@ -161,6 +161,24 @@ class ApiToken(Base):
             "client_kind <> 'mcp' OR permission IN ('read', 'propose')", name="mcp_permission"
         ),
     )
+
+
+class RefreshToken(Base):
+    """Cloud password sign-in only (PLAN §18.3, §19 Phase 16). ``family_id`` chains every token
+    minted by rotating the same login, so reuse of an already-rotated token can revoke the whole
+    chain (acceptance 2)."""
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    family_id: Mapped[str] = mapped_column(String(32), index=True)
+    token_hash: Mapped[str] = mapped_column(CHAR(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime())
 
 
 class LoginLink(Base):

@@ -9,7 +9,7 @@ operation is naturally one repository (auth) or several (the context engine).
 """
 
 from datetime import datetime
-from typing import cast
+from typing import Literal, cast
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,7 +30,6 @@ from contextbridge_core.infra.db.content_store import SqlContentStore
 from contextbridge_core.infra.db.engine import Database
 from contextbridge_core.infra.db.models import (
     AgentSession,
-    AuditLog,
     Conflict,
     ContextVersion,
     Project,
@@ -46,7 +45,9 @@ from contextbridge_core.infra.db.repositories import (
     ProjectRepository,
     ProposalRepository,
     UserRepository,
+    new_audit_log,
 )
+from contextbridge_core.schema.audit import AuditEntry
 from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.canonical import canonical_json, content_hash
 from contextbridge_core.schema.content import ContextContent
@@ -65,14 +66,17 @@ from contextbridge_core.schema.sessions import SessionCreateRequest, SessionUpda
 from contextbridge_core.schema.snapshot import ContextSnapshot, TokenEstimate, VersionMeta
 from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.git import compute_git_state
-from contextbridge_core.services.interfaces import Clock
+from contextbridge_core.services.interfaces import Clock, EventPublisher
 
 
 class ContextService:
-    def __init__(self, database: Database, auth: AuthService, clock: Clock) -> None:
+    def __init__(
+        self, database: Database, auth: AuthService, clock: Clock, events: EventPublisher
+    ) -> None:
         self._db = database
         self._auth = auth
         self._clock = clock
+        self._events = events
 
     # ------------------------------------------------------------------ projects
 
@@ -348,7 +352,15 @@ class ContextService:
             self._audit(
                 session, project_id, actor, "context.commit", now, entity_type="context_version"
             )
-        return CommitResult(version=head_number + 1, change_summary=change_summary)
+        new_version = head_number + 1
+        # Published only after the transaction above has committed clean, so a listener that
+        # fetches the version right away never races an in-flight write (PLAN §19 Phase 17).
+        self._events.publish(
+            project_id=project_id,
+            event="context.version_created",
+            data={"version": new_version, "message": message, "change_summary": change_summary},
+        )
+        return CommitResult(version=new_version, change_summary=change_summary)
 
     def list_versions(self, actor: Actor, project_id: str) -> list[VersionMeta]:
         self._auth.authorize(actor, project_id, Action.READ)
@@ -537,22 +549,59 @@ class ContextService:
     ) -> None:
         AuditLogRepository(session).append(
             project_id,
-            AuditLog(
-                id=new_id("aud"),
-                occurred_at=now,
+            new_audit_log(
+                new_id("aud"),
+                project_id,
                 actor_kind=actor.kind,
                 actor_user_id=actor.user_id,
                 actor_token_id=actor.token_id,
-                project_id=project_id,
                 action=action,
+                now=now,
                 entity_type=entity_type,
                 entity_id=entity_id,
-                request_id=None,
-                ip=None,
-                user_agent=None,
-                metadata_={},
             ),
         )
+
+    def list_audit_log(self, actor: Actor, project_id: str) -> list[AuditEntry]:
+        """Owner-only (PLAN §14.1 "Audit"): the same visibility as project settings and tokens."""
+        self._auth.authorize(actor, project_id, Action.ADMIN)
+        with self._db.transaction() as session:
+            rows = AuditLogRepository(session).list_for_project(project_id)
+        return [
+            AuditEntry(
+                id=row.id,
+                occurred_at=row.occurred_at,
+                actor_kind=cast(Literal["user", "token", "system"], row.actor_kind),
+                actor_user_id=row.actor_user_id,
+                actor_token_id=row.actor_token_id,
+                project_id=row.project_id,
+                action=row.action,
+                entity_type=row.entity_type,
+                entity_id=row.entity_id,
+                request_id=row.request_id,
+                ip=row.ip,
+                user_agent=row.user_agent,
+            )
+            for row in rows
+        ]
+
+    def delete_project(self, actor: Actor, project_id: str) -> None:
+        """Deletes a project and, through ON DELETE CASCADE, everything it owns (PLAN §6.1).
+        Audit entries survive with ``project_id`` set to NULL (PLAN §19 Phase 16 acceptance 3)."""
+        self._auth.authorize(actor, project_id, Action.ADMIN)
+        now = self._clock.now()
+        with self._db.transaction() as session:
+            if not ProjectRepository(session).delete(project_id):
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, "Project not found.")
+            self._audit(
+                session,
+                None,
+                actor,
+                "project.deleted",
+                now,
+                entity_type="project",
+                entity_id=project_id,
+            )
 
     # ------------------------------------------------------------------ sessions
 

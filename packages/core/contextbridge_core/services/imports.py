@@ -69,6 +69,7 @@ from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.context import ContextService
 from contextbridge_core.services.interfaces import (
     Clock,
+    EventPublisher,
     ExtractionProvider,
     ProviderResult,
     RateLimiter,
@@ -92,6 +93,7 @@ class ImportService:
         openai_compatible_base_url: str | None,
         openai_compatible_model: str,
         limiter: RateLimiter,
+        events: EventPublisher,
     ) -> None:
         self._db = database
         self._context = context
@@ -103,6 +105,7 @@ class ImportService:
         self._openai_base_url = openai_compatible_base_url or "https://api.openai.com/v1"
         self._openai_model = openai_compatible_model
         self._limiter = limiter
+        self._events = events
 
     def _rate_limit_mcp(self, kind: str, actor: Actor, *, limit: int) -> None:
         """PLAN §15.4: ``save_context`` 20/hour, ``update_context`` 60/hour, per token — stops a
@@ -234,6 +237,10 @@ class ImportService:
             job_row.status, job_row.started_at, job_row.stage, job_row.progress = (
                 "running", now, "extracting", 10,
             )  # fmt: skip
+        self._publish_job_event(
+            project_id, "job.progress", job_id=job_id, status="running", stage="extracting",
+            progress=10,
+        )  # fmt: skip
 
         try:
             self._run_pipeline(project_id, import_id, job_id, raw_text)
@@ -260,6 +267,37 @@ class ImportService:
                 job_row.error_code = code
                 job_row.error_message = message[:500]
                 job_row.finished_at = now
+        self._publish_job_event(
+            project_id, "job.done", job_id=job_id, status="failed", error_code=code,
+            error_message=message[:500],
+        )  # fmt: skip
+
+    def _publish_job_event(
+        self,
+        project_id: str,
+        event: str,
+        *,
+        job_id: str,
+        status: str,
+        stage: str | None = None,
+        progress: int | None = None,
+        result_ref: str | None = None,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        self._events.publish(
+            project_id=project_id,
+            event=event,
+            data={
+                "job_id": job_id,
+                "status": status,
+                "stage": stage,
+                "progress": progress,
+                "result_ref": result_ref,
+                "error_code": error_code,
+                "error_message": error_message,
+            },
+        )
 
     def _run_pipeline(self, project_id: str, import_id: str, job_id: str, raw_text: str) -> None:
         with self._db.transaction() as session:
@@ -375,6 +413,10 @@ class ImportService:
                 job_row.stage = "done"
                 job_row.result_ref = proposal_id
                 job_row.finished_at = now
+        self._publish_job_event(
+            project_id, "job.done", job_id=job_id, status="succeeded", stage="done",
+            progress=100, result_ref=proposal_id,
+        )  # fmt: skip
 
     # ------------------------------------------------------------------ MCP agent writes (§15.5)
 
@@ -653,16 +695,19 @@ class ImportService:
             # writes no version — nothing about the content actually changed.
             result_version, change_summary = head_number, {}
 
+        new_unresolved_conflict_ids: list[str] = []
         with self._db.transaction() as session:
             for change, resolution, note in resolutions:
                 resolved_version = (
                     result_version if resolution in ("accept_incoming", "custom") else None
                 )
-                self._record_conflict(
+                new_id_ = self._record_conflict(
                     session, project_id, proposal_id, proposal_session_id, change, resolution, note,
                     detected_at_version=head_number, resolved_in_version=resolved_version,
                     now=now, actor=actor,
                 )  # fmt: skip
+                if new_id_ is not None:
+                    new_unresolved_conflict_ids.append(new_id_)
             proposal = ProposalRepository(session).get(project_id, proposal_id)
             if proposal is not None:
                 proposal.status = "applied" if fully_applied else "partially_applied"
@@ -672,6 +717,15 @@ class ImportService:
                     import_row = ImportRepository(session).get(project_id, proposal.import_id)
                     if import_row is not None:
                         import_row.status = "applied"
+        # A conflict is only worth pushing live if it is genuinely new *and* still needs a human
+        # (PLAN §19 Phase 17) — one that was resolved on arrival (accept_incoming/custom/
+        # keep_existing) doesn't belong in a "look at this" notification.
+        for conflict_id in new_unresolved_conflict_ids:
+            self._events.publish(
+                project_id=project_id,
+                event="conflict.created",
+                data={"conflict_id": conflict_id, "proposal_id": proposal_id},
+            )
         return ApplyResult(version=result_version, change_summary=change_summary)
 
     def _record_conflict(
@@ -688,21 +742,25 @@ class ImportService:
         resolved_in_version: int | None,
         now: datetime,
         actor: Actor,
-    ) -> None:
+    ) -> str | None:
+        """Returns the new conflict's id if it was recorded as ``unresolved``, else ``None`` (it
+        was deduped, or it arrived already resolved) — the caller uses this to decide which ones
+        are worth a live ``conflict.created`` notification."""
         repo = ConflictRepository(session)
         if pick == "defer":
             if repo.get_unresolved_by_fingerprint(project_id, change.fingerprint) is not None:
-                return  # PLAN §9.9 dedup: re-importing the same chat creates no duplicate conflict
+                return None  # PLAN §9.9 dedup: re-importing the same chat creates no duplicate
             status, resolved_at, resolved_by = "unresolved", None, None
         else:
             status = {"keep_existing": "kept_existing", "accept_incoming": "accepted_incoming"}.get(
                 pick, "custom"
             )
             resolved_at, resolved_by = now, actor.user_id
+        conflict_id = new_id("cfl")
         repo.add(
             project_id,
             Conflict(
-                id=new_id("cfl"),
+                id=conflict_id,
                 project_id=project_id,
                 kind=change.conflict_kind,
                 entity_type=change.section,
@@ -723,6 +781,7 @@ class ImportService:
                 resolved_at=resolved_at,
             ),
         )
+        return conflict_id if status == "unresolved" else None
 
     def reject_proposal(
         self, actor: Actor, project_id: str, proposal_id: str, request: RejectProposalRequest

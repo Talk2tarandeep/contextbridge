@@ -4,7 +4,10 @@ the "store" step, plus the read paths.
 """
 
 import json
+from datetime import datetime
 from typing import Literal, cast
+
+from sqlalchemy.orm import Session
 
 from contextbridge_core import __version__
 from contextbridge_core.domain.authz import Action
@@ -21,10 +24,12 @@ from contextbridge_core.ids import new_id
 from contextbridge_core.infra.db.engine import Database
 from contextbridge_core.infra.db.models import Handoff
 from contextbridge_core.infra.db.repositories import (
+    AuditLogRepository,
     ContextVersionRepository,
     HandoffRepository,
     ImportRepository,
     ProjectRepository,
+    new_audit_log,
 )
 from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.canonical import sha256_hex
@@ -242,6 +247,15 @@ class HandoffService:
                 created_at=now,
             )
             HandoffRepository(session).add(project_id, row)
+            self._audit(
+                session,
+                project_id,
+                actor,
+                "handoff.created",
+                now,
+                entity_type="handoff",
+                entity_id=handoff_id,
+            )
         return self._to_detail(row)
 
     def _source_token_estimate(self, project_id: str) -> int | None:
@@ -320,7 +334,7 @@ class HandoffService:
             git=ctx.live.git,
             quality=ctx.live.quality,
         )
-        return ContextPackage(
+        package = ContextPackage(
             format="contextbridge.package",
             format_version="1.0",
             generator=f"contextbridge/{__version__}",
@@ -330,6 +344,35 @@ class HandoffService:
             live=live,
             handoff=None,
             integrity=PackageIntegrity(content_hash=ctx.meta.content_hash),
+        )
+        with self._db.transaction() as session:
+            self._audit(session, project_id, actor, "context.export", now, entity_type="project")
+        return package
+
+    def _audit(
+        self,
+        session: Session,
+        project_id: str | None,
+        actor: Actor,
+        action: str,
+        now: datetime,
+        *,
+        entity_type: str | None = None,
+        entity_id: str | None = None,
+    ) -> None:
+        AuditLogRepository(session).append(
+            project_id,
+            new_audit_log(
+                new_id("aud"),
+                project_id,
+                actor_kind=actor.kind,
+                actor_user_id=actor.user_id,
+                actor_token_id=actor.token_id,
+                action=action,
+                now=now,
+                entity_type=entity_type,
+                entity_id=entity_id,
+            ),
         )
 
     def _to_summary(self, row: Handoff) -> HandoffSummary:

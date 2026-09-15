@@ -1,10 +1,58 @@
 import { GitCommitHorizontal, User } from 'lucide-react'
-import { useSessions, useVersions, type SessionSummary, type VersionMeta } from '@/api/hooks'
+import {
+  useAuditLog,
+  useSessions,
+  useVersions,
+  type SessionSummary,
+  type VersionMeta,
+} from '@/api/hooks'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
 import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useProjectOutlet } from '@/lib/project-outlet'
+
+/** PLAN §19 Phase 16 acceptance 3: an owner-only, append-only record of who did what — separate
+ * from the timeline above, which is built from versions/sessions every member can already see.
+ * A non-owner's `GET .../audit` 404s (PLAN §18.4's "a denial on a project you can see still
+ * returns NOT_FOUND" rule applies here too), so this section quietly omits itself rather than
+ * showing an alarming error for what is, for a viewer or editor, expected behavior. */
+function AuditLogCard({ projectId }: { projectId: string }) {
+  const audit = useAuditLog(projectId)
+  if (audit.isPending || audit.isError || audit.data.length === 0) return null
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Audit log</CardTitle>
+        <CardDescription>Sign-ins, token changes, handoffs, exports, and denied access — owner only.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="divide-y text-sm">
+          {audit.data.map((entry) => (
+            <li key={entry.id} className="flex items-center justify-between gap-4 py-2">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className="font-mono text-xs">
+                  {entry.action}
+                </Badge>
+                {entry.entity_type ? (
+                  <span className="text-xs text-muted-foreground">
+                    {entry.entity_type}
+                    {entry.entity_id ? ` · ${entry.entity_id}` : ''}
+                  </span>
+                ) : null}
+              </div>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {new Date(entry.occurred_at).toLocaleString()}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  )
+}
 
 type TimelineEvent =
   | { kind: 'version'; at: string; version: VersionMeta }
@@ -18,10 +66,10 @@ function buildTimeline(versions: VersionMeta[], sessions: SessionSummary[]): Tim
   return events.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
 }
 
-/** A multi-agent timeline: every version and every session, interleaved chronologically (PLAN
- * §17's "Activity"). Built from data every project already has (`GET /versions`, sessions off
- * `GET /context`'s `live`) - a durable per-action audit log arrives with Phase 16's audit-log UI;
- * this is what "what happened, and who did it" looks like before that exists. */
+/** A multi-agent timeline plus the owner-only audit log (PLAN §17's "Activity", M2 / P). The
+ * timeline is built from data every project already has (`GET /versions`, sessions off `GET
+ * /context`'s `live`) - what "what happened, and who did it" looked like before Phase 16's
+ * durable, per-action audit log (`AuditLogCard` above) existed to answer the "who" part for real. */
 export default function ProjectActivity() {
   const { project } = useProjectOutlet()
   const versions = useVersions(project.id)
@@ -43,6 +91,8 @@ export default function ProjectActivity() {
         <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
         <p className="text-sm text-muted-foreground">Every version and every agent session, in order.</p>
       </div>
+
+      <AuditLogCard projectId={project.id} />
 
       <ol className="space-y-3 border-l pl-4">
         {events.map((event) => (

@@ -32,6 +32,10 @@ class CoreSettings(BaseSettings):
     jwt_secret: SecretStr | None = None
     session_ttl_minutes: int = Field(default=480, ge=5, le=24 * 60)
     login_link_ttl_minutes: int = Field(default=5, ge=1, le=30)
+    # Cloud password sign-in only (PLAN §18.3): a short-lived access JWT plus a rotating refresh
+    # token, instead of the single 8-hour session local mode uses.
+    access_ttl_minutes: int = Field(default=15, ge=1, le=60)
+    refresh_ttl_days: int = Field(default=7, ge=1, le=30)
     log_format: Literal["console", "json"] = "console"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

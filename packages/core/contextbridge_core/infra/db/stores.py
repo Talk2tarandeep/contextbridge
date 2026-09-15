@@ -7,16 +7,25 @@ sign-in link issued by one process (``manage login-link``) works in another (the
 
 from collections.abc import Callable
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy.exc import IntegrityError
 
-from contextbridge_core.domain.auth import ApiTokenRecord, LoginLinkRecord, UserRecord
+from contextbridge_core.domain.auth import (
+    ApiTokenRecord,
+    LoginLinkRecord,
+    RefreshTokenRecord,
+    UserRecord,
+)
 from contextbridge_core.infra.db.engine import Database
 from contextbridge_core.infra.db.repositories import (
     ApiTokenRepository,
+    AuditLogRepository,
     LoginLinkRepository,
     MembershipRepository,
+    RefreshTokenRepository,
     UserRepository,
+    new_audit_log,
 )
 from contextbridge_core.schema.auth import Role
 
@@ -105,3 +114,71 @@ class SqlMembershipStore:
     def role_of(self, project_id: str, user_id: str) -> Role | None:
         with self._db.transaction() as session:
             return MembershipRepository(session).role_of(project_id, user_id)
+
+
+class SqlRefreshTokenStore:
+    """Cloud password sign-in only (PLAN §18.3, §19 Phase 16)."""
+
+    def __init__(self, database: Database) -> None:
+        self._db = database
+
+    def add(self, token: RefreshTokenRecord) -> None:
+        with self._db.transaction() as session:
+            RefreshTokenRepository(session).add(token)
+
+    def get_by_hash(self, token_hash: str) -> RefreshTokenRecord | None:
+        with self._db.transaction() as session:
+            return RefreshTokenRepository(session).get_by_hash(token_hash)
+
+    def revoke(self, token_id: str, now: datetime) -> None:
+        with self._db.transaction() as session:
+            RefreshTokenRepository(session).revoke(token_id, now)
+
+    def revoke_family(self, family_id: str, now: datetime) -> None:
+        with self._db.transaction() as session:
+            RefreshTokenRepository(session).revoke_family(family_id, now)
+
+
+class SqlAuditLogStore:
+    """Backs ``AuthService``'s audit writes (PLAN §19 Phase 16 acceptance 3): ``AuthService`` has
+    no ``Database`` of its own (it depends only on injected store Protocols), so this is its one
+    way to reach the ``audit_logs`` table, the same way every other auth store above reaches its
+    own table."""
+
+    def __init__(self, database: Database) -> None:
+        self._db = database
+
+    def record(
+        self,
+        entry_id: str,
+        project_id: str | None,
+        *,
+        actor_kind: Literal["user", "token", "system"],
+        actor_user_id: str | None,
+        actor_token_id: str | None,
+        action: str,
+        now: datetime,
+        entity_type: str | None = None,
+        entity_id: str | None = None,
+        request_id: str | None = None,
+        ip: str | None = None,
+        user_agent: str | None = None,
+    ) -> None:
+        with self._db.transaction() as session:
+            AuditLogRepository(session).append(
+                project_id,
+                new_audit_log(
+                    entry_id,
+                    project_id,
+                    actor_kind=actor_kind,
+                    actor_user_id=actor_user_id,
+                    actor_token_id=actor_token_id,
+                    action=action,
+                    now=now,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    request_id=request_id,
+                    ip=ip,
+                    user_agent=user_agent,
+                ),
+            )

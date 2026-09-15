@@ -1,7 +1,8 @@
-import { AlertCircle, ArrowRight, CheckCircle2, Clock, GitCommitHorizontal, ShieldAlert, User } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { AlertCircle, ArrowRight, CheckCircle2, Clock, GitCommitHorizontal, ShieldAlert, Trash2, User } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { useGitSync, useProjectContext } from '@/api/hooks'
+import { useDeleteProject, useGitSync, useProjectContext } from '@/api/hooks'
 import { ErrorState } from '@/components/ErrorState'
 import { GitPanel } from '@/components/git/GitPanel'
 import { LoadingState } from '@/components/LoadingState'
@@ -9,7 +10,88 @@ import { QualityDimensions, QualityRing } from '@/components/quality/QualityRing
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { useProjectOutlet } from '@/lib/project-outlet'
+
+/** Owner-only (the backend enforces this with Action.ADMIN; every project today has exactly one
+ * owner, the signed-in user, so there is no separate role check to render here — PLAN §19 Phase
+ * 16). Confirmation requires typing the slug, the same friction the CLI's own delete-adjacent
+ * commands use for anything that destroys data outright rather than archiving it. */
+function DeleteProjectCard({ projectId, slug }: { projectId: string; slug: string }) {
+  const [open, setOpen] = useState(false)
+  const [confirmSlug, setConfirmSlug] = useState('')
+  const deleteProject = useDeleteProject()
+  const navigate = useNavigate()
+
+  return (
+    <Card className="border-destructive/40">
+      <CardHeader>
+        <CardTitle className="text-destructive">Danger zone</CardTitle>
+        <CardDescription>
+          Deleting a project removes every version, session, import, handoff and token scoped to it. This cannot be
+          undone.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Dialog
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next)
+            if (!next) { setConfirmSlug(''); deleteProject.reset() }
+          }}
+        >
+          <DialogTrigger asChild>
+            <Button variant="destructive" size="sm">
+              <Trash2 /> Delete project
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete this project?</DialogTitle>
+              <DialogDescription>
+                Type <span className="font-mono">{slug}</span> to confirm. This is permanent.
+              </DialogDescription>
+            </DialogHeader>
+            <input
+              className="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
+              value={confirmSlug}
+              onChange={(event) => { setConfirmSlug(event.target.value) }}
+              placeholder={slug}
+              autoFocus
+            />
+            {deleteProject.isError ? (
+              <p className="text-sm text-destructive">Couldn't delete the project. Try again.</p>
+            ) : null}
+            <DialogFooter>
+              <Button
+                variant="destructive"
+                disabled={confirmSlug !== slug || deleteProject.isPending}
+                onClick={() => {
+                  deleteProject.mutate(projectId, {
+                    onSuccess: () => {
+                      toast.success('Project deleted.')
+                      navigate('/app/projects', { replace: true })
+                    },
+                  })
+                }}
+              >
+                {deleteProject.isPending ? 'Deleting…' : 'Delete permanently'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </CardContent>
+    </Card>
+  )
+}
 
 export default function ProjectOverview() {
   const { project } = useProjectOutlet()
@@ -153,6 +235,8 @@ export default function ProjectOverview() {
         <Badge variant="secondary">{(content.failed_attempts ?? []).length} failed attempts</Badge>
         <Badge variant="secondary">{(content.bugs ?? []).length} bugs</Badge>
       </div>
+
+      <DeleteProjectCard projectId={project.id} slug={project.slug} />
     </div>
   )
 }

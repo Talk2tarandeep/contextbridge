@@ -18,7 +18,13 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from contextbridge_api.errors import error_response, request_id_of
-from contextbridge_api.headers import REQUEST_ID_HEADER, SECURITY_HEADERS, SESSION_COOKIE
+from contextbridge_api.headers import (
+    CONTENT_SECURITY_POLICY,
+    DOCS_PATH,
+    REQUEST_ID_HEADER,
+    SECURITY_HEADERS,
+    SESSION_COOKIE,
+)
 from contextbridge_core.errors import ErrorCode
 
 log = structlog.get_logger("contextbridge.api")
@@ -60,6 +66,8 @@ class RequestContextMiddleware:
                 for name, value in SECURITY_HEADERS:
                     if name not in headers:
                         headers[name] = value
+                if path != DOCS_PATH and "Content-Security-Policy" not in headers:
+                    headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
                 if path.startswith("/api/v1/auth"):
                     headers["Cache-Control"] = "no-store"
             await send(message)
@@ -77,7 +85,7 @@ class RequestContextMiddleware:
                 )
 
 
-def _hostname(host_header: str) -> str:
+def hostname(host_header: str) -> str:
     host = host_header.strip().lower()
     if host.startswith("["):  # IPv6 literal, e.g. [::1]:8787
         return host[: host.find("]") + 1] if "]" in host else host
@@ -92,7 +100,7 @@ class HostCheckMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             host = Headers(scope=scope).get("host")
-            if not host or _hostname(host) not in self.allowed:
+            if not host or hostname(host) not in self.allowed:
                 await _reject(scope, send, ErrorCode.HOST_NOT_ALLOWED, "Host not allowed.")
                 return
         await self.app(scope, receive, send)

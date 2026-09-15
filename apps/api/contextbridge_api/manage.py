@@ -24,6 +24,7 @@ from pydantic import SecretStr
 
 from contextbridge_api.main import create_app
 from contextbridge_api.settings import ApiSettings
+from contextbridge_api.ws import ConnectionHub
 from contextbridge_core.errors import ContextBridgeError
 from contextbridge_core.local import LocalContextBridge, migrate_database
 from contextbridge_core.observability import configure_logging
@@ -76,9 +77,10 @@ def serve(port_override: int | None) -> int:
     check_bind_host(core.mode, api.host)
     configure_logging(level=core.log_level, fmt=core.log_format)
 
-    bridge = LocalContextBridge(core)
+    hub = ConnectionHub()
+    bridge = LocalContextBridge(core, events=hub)
     try:
-        app = create_app(core_settings=core, api_settings=api, port=bridge)
+        app = create_app(core_settings=core, api_settings=api, port=bridge, ws_hub=hub)
         if core.mode == "local":
             link = bridge.issue_login_link()
             print(banner(sign_in_url(api.public_url or "", link.code), link.expires_at), flush=True)

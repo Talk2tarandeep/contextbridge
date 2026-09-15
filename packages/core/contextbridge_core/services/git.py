@@ -30,7 +30,7 @@ from contextbridge_core.schema.content import ContextContent
 from contextbridge_core.schema.items import ImportantFile
 from contextbridge_core.schema.live import GitStateSummary
 from contextbridge_core.services.auth import AuthService
-from contextbridge_core.services.interfaces import Clock, RateLimiter
+from contextbridge_core.services.interfaces import Clock, EventPublisher, RateLimiter
 
 SNAPSHOT_RETENTION: int = 50
 SYNC_RATE_LIMIT_WINDOW = timedelta(seconds=10)
@@ -109,12 +109,14 @@ class GitService:
         clock: Clock,
         runner: GitRunner,
         limiter: RateLimiter,
+        events: EventPublisher,
     ) -> None:
         self._db = database
         self._auth = auth
         self._clock = clock
         self._runner = runner
         self._limiter = limiter
+        self._events = events
 
     def get_git_state(self, actor: Actor, project_id: str) -> GitStateSummary | None:
         self._auth.authorize(actor, project_id, Action.READ)
@@ -203,7 +205,7 @@ class GitService:
             GitSnapshotRepository(session).prune_old(project_id, keep=SNAPSHOT_RETENTION)
 
         missing = _missing_important_file_paths(repo_path, content.important_files)
-        return build_state_summary(
+        summary = build_state_summary(
             snapshot_id=snapshot_id,
             taken_at=now,
             origin="server",
@@ -224,3 +226,9 @@ class GitService:
             commits_since_count=raw.commits_since_count,
             git_head_at_commit=git_head_at_commit,
         )
+        self._events.publish(
+            project_id=project_id,
+            event="git.synced",
+            data=summary.model_dump(mode="json"),
+        )
+        return summary

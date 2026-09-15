@@ -11,13 +11,17 @@ from contextbridge_core.infra.clock import SystemClock
 from contextbridge_core.infra.db.engine import Database
 from contextbridge_core.infra.db.stores import (
     SqlApiTokenStore,
+    SqlAuditLogStore,
     SqlLoginLinkStore,
     SqlMembershipStore,
+    SqlRefreshTokenStore,
     SqlUserStore,
 )
+from contextbridge_core.infra.events import NullEventPublisher
 from contextbridge_core.infra.git import GitRunner
 from contextbridge_core.infra.ratelimit import InMemoryRateLimiter
 from contextbridge_core.infra.security import load_or_create_secret
+from contextbridge_core.schema.audit import AuditEntry
 from contextbridge_core.schema.auth import (
     Actor,
     HealthStatus,
@@ -71,14 +75,21 @@ from contextbridge_core.services.context import ContextService
 from contextbridge_core.services.git import GitService
 from contextbridge_core.services.handoff import HandoffService
 from contextbridge_core.services.imports import ImportService, mark_interrupted_jobs
-from contextbridge_core.services.interfaces import Clock
+from contextbridge_core.services.interfaces import Clock, EventPublisher
 from contextbridge_core.settings import CoreSettings
 
 
 class LocalContextBridge:
-    def __init__(self, settings: CoreSettings, *, clock: Clock | None = None) -> None:
+    def __init__(
+        self,
+        settings: CoreSettings,
+        *,
+        clock: Clock | None = None,
+        events: EventPublisher | None = None,
+    ) -> None:
         self.settings = settings
         self.clock: Clock = clock or SystemClock()
+        self.events: EventPublisher = events or NullEventPublisher()
         if settings.jwt_secret is not None:
             secret = settings.jwt_secret.get_secret_value().encode("utf-8")
         else:
@@ -101,8 +112,10 @@ class LocalContextBridge:
             limiter=InMemoryRateLimiter(self.clock),
             clock=self.clock,
             tokens=SqlApiTokenStore(self.database),
+            refresh_tokens=SqlRefreshTokenStore(self.database),
+            audit=SqlAuditLogStore(self.database),
         )
-        self._context = ContextService(self.database, self._auth, self.clock)
+        self._context = ContextService(self.database, self._auth, self.clock, self.events)
         self._git = GitService(
             self.database,
             self._auth,
@@ -111,6 +124,7 @@ class LocalContextBridge:
             # Per process, like the auth limiter above: one local user, so one process-wide window
             # per project is exactly the PLAN §11.2 "one sync per 10s per project" rule.
             limiter=InMemoryRateLimiter(self.clock),
+            events=self.events,
         )
         self._imports = ImportService(
             self.database,
@@ -133,6 +147,7 @@ class LocalContextBridge:
             # Per process, like the auth limiter above: one MCP server process per project, so a
             # process-wide window is exactly the PLAN §15.4 "per token" rule in practice.
             limiter=InMemoryRateLimiter(self.clock),
+            events=self.events,
         )
         self._handoffs = HandoffService(self.database, self._context, self._auth, self.clock)
         self._conflicts = ConflictService(self.database, self._context, self._auth, self.clock)
@@ -166,6 +181,12 @@ class LocalContextBridge:
 
     def login_with_password(self, email: str, password: str, ctx: RequestContext) -> SessionIssued:
         return self._auth.login_with_password(email, password, ctx)
+
+    def refresh_session(self, refresh_token: str, ctx: RequestContext) -> SessionIssued:
+        return self._auth.refresh_session(refresh_token, ctx)
+
+    def logout(self, refresh_token: str | None) -> None:
+        self._auth.logout(refresh_token)
 
     def authenticate_session(self, token: str) -> Actor:
         return self._auth.authenticate_session(token)
@@ -201,6 +222,12 @@ class LocalContextBridge:
 
     def set_mcp_auto_apply(self, actor: Actor, project_id: str, enabled: bool) -> ProjectSummary:
         return self._context.set_mcp_auto_apply(actor, project_id, enabled)
+
+    def delete_project(self, actor: Actor, project_id: str) -> None:
+        self._context.delete_project(actor, project_id)
+
+    def list_audit_log(self, actor: Actor, project_id: str) -> list[AuditEntry]:
+        return self._context.list_audit_log(actor, project_id)
 
     def get_context(self, actor: Actor, project_id: str) -> ProjectContext:
         return self._context.get_context(actor, project_id)

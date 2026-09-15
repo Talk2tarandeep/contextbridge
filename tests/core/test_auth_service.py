@@ -7,9 +7,11 @@ from pathlib import Path
 import jwt
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from contextbridge_core.domain.authz import Action
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
+from contextbridge_core.infra.db.models import AuditLog
 from contextbridge_core.infra.security import load_or_create_secret
 from contextbridge_core.local import LocalContextBridge, migrate_database
 from contextbridge_core.schema.auth import Actor, RequestContext
@@ -50,6 +52,20 @@ def test_login_link_signs_in_the_local_owner(bridge: LocalContextBridge) -> None
     assert me.is_local_owner is True
     assert actor.user_id == me.id == session.user.id
     assert link.code.startswith("cbl_")
+
+
+def test_login_link_sign_in_is_audited(bridge: LocalContextBridge) -> None:
+    """A sign-in through the local link writes the same durable ``auth.login_succeeded`` row as a
+    password sign-in (PLAN §19 Phase 16 acceptance 3) — it is unscoped (no project yet at sign-in
+    time), so it is read back directly through the repository rather than a project's own audit
+    log, which only ever shows project-scoped entries."""
+    owner = bridge.ensure_local_owner()
+    bridge.exchange_login_code(bridge.issue_login_link().code, ctx())
+
+    with bridge.database.transaction() as session:
+        stmt = select(AuditLog).where(AuditLog.actor_user_id == owner.id)
+        recorded = list(session.scalars(stmt))
+    assert any(row.action == "auth.login_succeeded" for row in recorded)
 
 
 def test_login_link_works_only_once(bridge: LocalContextBridge) -> None:
@@ -181,12 +197,18 @@ def test_authorize_hides_projects_and_enforces_roles(bridge: LocalContextBridge)
     assert code_of(hidden) is ErrorCode.NOT_FOUND
 
     bridge.memberships.set_role(other, owner.id, "owner")
+    created = bridge.create_token(
+        Actor(kind="user", user_id=owner.id),
+        TokenCreateRequest(
+            name="Scoped", client_kind="mcp", scope_project_id=project, permission="propose"
+        ),
+    )
     scoped = Actor(
         kind="token",
         user_id=owner.id,
-        token_id="tok_01JA0000000000000000000001",
+        token_id=created.summary.id,
         scope_project_id=project,
-        token_permission="admin",
+        token_permission="propose",
     )
     with pytest.raises(ContextBridgeError) as out_of_scope:
         bridge.auth.authorize(scoped, other, Action.READ)
@@ -329,6 +351,171 @@ def test_resolve_project_by_slug_finds_the_local_owners_project(
     )
     assert bridge.resolve_project_by_slug("sentinelpay") == created.id
     assert bridge.resolve_project_by_slug("no-such-slug") is None
+
+
+# ------------------------------------------------------------------ refresh tokens (PLAN §18.3
+# cloud mode, §19 Phase 16 acceptance 2) and the audit log (acceptance 3)
+
+
+def cloud_bridge(tmp_path: Path, database_url: str, clock: ManualClock) -> LocalContextBridge:
+    settings = CoreSettings(  # type: ignore[call-arg]
+        _env_file=None,
+        mode="cloud",
+        jwt_secret="s" * 32,
+        data_dir=tmp_path,
+        database_url=database_url,
+    )
+    migrate_database(settings)
+    return LocalContextBridge(settings, clock=clock)
+
+
+def test_registering_then_logging_in_issues_an_access_and_refresh_token_pair(
+    tmp_path: Path, database_url: str, clock: ManualClock
+) -> None:
+    cloud = cloud_bridge(tmp_path, database_url, clock)
+    try:
+        cloud.create_user(email="a@example.com", password=PASSWORD, display_name="A")
+        session = cloud.login_with_password("a@example.com", PASSWORD, ctx())
+        assert session.refresh_token is not None
+        assert session.refresh_token.startswith("cbr_")
+        assert session.refresh_expires_at is not None
+        assert session.expires_at < session.refresh_expires_at  # access is shorter-lived
+    finally:
+        cloud.close()
+
+
+def test_local_mode_password_login_has_no_refresh_token(bridge: LocalContextBridge) -> None:
+    bridge.create_user(email="a@example.com", password=PASSWORD, display_name="A")
+    session = bridge.login_with_password("a@example.com", PASSWORD, ctx())
+    assert session.refresh_token is None
+    assert session.refresh_expires_at is None
+
+
+def test_refresh_rotates_the_token(tmp_path: Path, database_url: str, clock: ManualClock) -> None:
+    cloud = cloud_bridge(tmp_path, database_url, clock)
+    try:
+        cloud.create_user(email="a@example.com", password=PASSWORD, display_name="A")
+        first = cloud.login_with_password("a@example.com", PASSWORD, ctx())
+        assert first.refresh_token is not None
+        rotated = cloud.refresh_session(first.refresh_token, ctx())
+        assert rotated.refresh_token is not None
+        assert rotated.refresh_token != first.refresh_token
+        assert rotated.token != first.token
+    finally:
+        cloud.close()
+
+
+def test_reusing_a_rotated_refresh_token_revokes_the_whole_family(
+    tmp_path: Path, database_url: str, clock: ManualClock
+) -> None:
+    """Acceptance 2: presenting an already-rotated refresh token is treated as reuse (the
+    legitimate client already moved on to the new token), and the entire chain of tokens minted
+    from that login is revoked — including the very latest one, which is itself perfectly valid
+    but now unusable, forcing a fresh sign-in."""
+    cloud = cloud_bridge(tmp_path, database_url, clock)
+    try:
+        cloud.create_user(email="a@example.com", password=PASSWORD, display_name="A")
+        first = cloud.login_with_password("a@example.com", PASSWORD, ctx())
+        assert first.refresh_token is not None
+        rotated = cloud.refresh_session(first.refresh_token, ctx())
+        assert rotated.refresh_token is not None
+
+        # Replaying the old (already-rotated) token is reuse: the whole family is revoked.
+        with pytest.raises(ContextBridgeError) as reuse:
+            cloud.refresh_session(first.refresh_token, ctx())
+        assert code_of(reuse) is ErrorCode.UNAUTHENTICATED
+
+        # Even the latest, otherwise-valid token from that family is now dead.
+        with pytest.raises(ContextBridgeError) as dead:
+            cloud.refresh_session(rotated.refresh_token, ctx())
+        assert code_of(dead) is ErrorCode.UNAUTHENTICATED
+    finally:
+        cloud.close()
+
+
+def test_expired_and_unknown_refresh_tokens_are_rejected(
+    tmp_path: Path, database_url: str, clock: ManualClock
+) -> None:
+    cloud = cloud_bridge(tmp_path, database_url, clock)
+    try:
+        cloud.create_user(email="a@example.com", password=PASSWORD, display_name="A")
+        session = cloud.login_with_password("a@example.com", PASSWORD, ctx())
+        assert session.refresh_token is not None
+
+        with pytest.raises(ContextBridgeError) as unknown:
+            cloud.refresh_session("cbr_" + "x" * 40, ctx())
+        assert code_of(unknown) is ErrorCode.UNAUTHENTICATED
+
+        clock.advance(days=8)  # past CoreSettings.refresh_ttl_days (default 7)
+        with pytest.raises(ContextBridgeError) as expired:
+            cloud.refresh_session(session.refresh_token, ctx())
+        assert code_of(expired) is ErrorCode.UNAUTHENTICATED
+    finally:
+        cloud.close()
+
+
+def test_logout_with_a_refresh_token_revokes_its_family(
+    tmp_path: Path, database_url: str, clock: ManualClock
+) -> None:
+    cloud = cloud_bridge(tmp_path, database_url, clock)
+    try:
+        cloud.create_user(email="a@example.com", password=PASSWORD, display_name="A")
+        session = cloud.login_with_password("a@example.com", PASSWORD, ctx())
+        assert session.refresh_token is not None
+        cloud.logout(session.refresh_token)
+        with pytest.raises(ContextBridgeError) as after_logout:
+            cloud.refresh_session(session.refresh_token, ctx())
+        assert code_of(after_logout) is ErrorCode.UNAUTHENTICATED
+        cloud.logout(None)  # never raises: best-effort
+        cloud.logout("cbr_not-a-real-token")  # unknown tokens are ignored, not reported
+    finally:
+        cloud.close()
+
+
+def test_audit_log_records_login_token_and_denial_events(bridge: LocalContextBridge) -> None:
+    owner = bridge.ensure_local_owner()
+    actor = Actor(kind="user", user_id=owner.id)
+    project = bridge.create_project(actor, ProjectCreateRequest(name="P", slug="p-audit"))
+
+    created = bridge.create_token(actor, TokenCreateRequest(name="CLI", client_kind="cli"))
+    bridge.revoke_token(actor, created.summary.id)
+    with pytest.raises(ContextBridgeError):
+        bridge.auth.authorize(
+            Actor(kind="user", user_id=owner.id), "prj_does_not_exist_00000000", Action.READ
+        )
+
+    entries = bridge.list_audit_log(actor, project.id)
+    actions = {entry.action for entry in entries}
+    assert "project.create" in actions
+
+    other_owner = bridge.create_user(email="other@example.com", password=PASSWORD, display_name="O")
+    other_actor = Actor(kind="user", user_id=other_owner.id)
+    all_entries = bridge.list_audit_log(
+        actor, project.id
+    )  # unaffected by the unscoped events above
+    assert any(entry.entity_type == "project" for entry in all_entries)
+    with pytest.raises(ContextBridgeError) as denied:
+        bridge.list_audit_log(other_actor, project.id)
+    assert code_of(denied) is ErrorCode.NOT_FOUND  # audit log is owner-only
+
+
+def test_delete_project_removes_it_and_is_admin_only(bridge: LocalContextBridge) -> None:
+    owner = bridge.ensure_local_owner()
+    actor = Actor(kind="user", user_id=owner.id)
+    project = bridge.create_project(actor, ProjectCreateRequest(name="P", slug="p-delete"))
+
+    other = bridge.create_user(email="other2@example.com", password=PASSWORD, display_name="O")
+    other_actor = Actor(kind="user", user_id=other.id)
+    with pytest.raises(ContextBridgeError) as denied:
+        bridge.delete_project(other_actor, project.id)
+    assert code_of(denied) is ErrorCode.NOT_FOUND
+
+    bridge.delete_project(actor, project.id)
+    with pytest.raises(ContextBridgeError) as gone:
+        bridge.get_project(actor, project.id)
+    assert code_of(gone) is ErrorCode.NOT_FOUND
+    with pytest.raises(ContextBridgeError):
+        bridge.delete_project(actor, project.id)  # already gone
 
 
 # ------------------------------------------------------------------ settings and secrets

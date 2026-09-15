@@ -5,8 +5,10 @@
  * separate hook per entity shortcut.
  */
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { api, apiBaseUrl } from './client'
 import type { components } from './schema'
+import { realtime, type RealtimeMessage } from './ws'
 
 type Schemas = components['schemas']
 export type ProjectSummary = Schemas['ProjectSummary']
@@ -50,6 +52,7 @@ export type TokenSummary = Schemas['TokenSummary']
 export type TokenCreated = Schemas['TokenCreated']
 export type TokenPermission = Schemas['TokenCreateRequest']['permission']
 export type TokenClientKind = Schemas['TokenCreateRequest']['client_kind']
+export type AuditEntry = Schemas['AuditEntry']
 
 // ------------------------------------------------------------------ auth
 
@@ -71,6 +74,21 @@ export function useLoginWithPassword() {
   })
 }
 
+export function useRegister() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { email: string; password: string; displayName: string }) =>
+      api.post<UserInfo>('/auth/register', {
+        email: body.email,
+        password: body.password,
+        display_name: body.displayName,
+      }),
+    onSuccess: (user) => {
+      queryClient.setQueryData(['auth', 'me'], user)
+    },
+  })
+}
+
 export function useLogout() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -78,6 +96,7 @@ export function useLogout() {
     onSuccess: () => {
       queryClient.setQueryData(['auth', 'me'], null)
       queryClient.clear()
+      realtime.reset()
     },
   })
 }
@@ -122,6 +141,24 @@ export function useQuality(projectId: string | undefined) {
   return useQuery({
     queryKey: ['quality', projectId],
     queryFn: () => api.get<QualityReport>(`/projects/${projectId}/quality`),
+    enabled: projectId !== undefined,
+  })
+}
+
+export function useDeleteProject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (projectId: string) => api.delete<void>(`/projects/${projectId}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+    },
+  })
+}
+
+export function useAuditLog(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['audit', projectId],
+    queryFn: () => api.get<AuditEntry[]>(`/projects/${projectId}/audit`),
     enabled: projectId !== undefined,
   })
 }
@@ -449,6 +486,76 @@ export function useRevokeToken() {
       void queryClient.invalidateQueries({ queryKey: ['tokens'] })
     },
   })
+}
+
+// ------------------------------------------------------------------ realtime (WebSockets, PLAN
+// §19 Phase 17)
+
+const REALTIME_EVENTS = new Set(['context.version_created', 'git.synced', 'conflict.created'])
+/** No WebSocket push for this long: assume the connection is stuck reconnecting and fall back to
+ * a slow poll, so a tab left open through a network blip still catches up eventually. */
+const FALLBACK_POLL_MS = 15_000
+
+/** Mounted once per project (in `ProjectShell`), not per page: subscribes to that project's
+ * channel for as long as any of its pages are open, and keeps every page's cache current without
+ * each one needing its own WebSocket logic. `context.version_created`/`git.synced`/
+ * `conflict.created` all just invalidate `['context', projectId]` — that one query's `live`
+ * already carries Git state and open conflicts, so one invalidation covers all three.
+ * `job.progress`/`job.done` update `['job', jobId]` directly instead: those are useless to
+ * `['context', projectId]`, and `useJob`'s own polling is a fine fallback for them already. */
+export function useRealtime(projectId: string | undefined): { connected: boolean } {
+  const queryClient = useQueryClient()
+  const [connected, setConnected] = useState(realtime.isConnected())
+
+  useEffect(() => realtime.onStatusChange(setConnected), [])
+
+  useEffect(() => {
+    if (projectId === undefined) return
+    realtime.subscribe(projectId)
+    return () => {
+      realtime.unsubscribe(projectId)
+    }
+  }, [projectId])
+
+  useEffect(() => {
+    if (projectId === undefined) return
+    return realtime.onMessage((message: RealtimeMessage) => {
+      if (message.project_id !== projectId) return
+      if (REALTIME_EVENTS.has(message.type)) {
+        void queryClient.invalidateQueries({ queryKey: ['context', projectId] })
+        void queryClient.invalidateQueries({ queryKey: ['versions', projectId] })
+        return
+      }
+      if (message.type === 'job.progress' || message.type === 'job.done') {
+        const data = message.data as
+          | {
+              job_id: string
+              status: JobView['status']
+              stage: string | null
+              progress: number | null
+            }
+          | undefined
+        if (!data) return
+        queryClient.setQueryData<JobView>(['job', data.job_id], (prev) =>
+          prev
+            ? { ...prev, status: data.status, stage: data.stage, progress: data.progress ?? prev.progress }
+            : prev,
+        )
+      }
+    })
+  }, [projectId, queryClient])
+
+  useEffect(() => {
+    if (projectId === undefined || connected) return
+    const interval = setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: ['context', projectId] })
+    }, FALLBACK_POLL_MS)
+    return () => {
+      clearInterval(interval)
+    }
+  }, [projectId, connected, queryClient])
+
+  return { connected }
 }
 
 export type { UseQueryResult }

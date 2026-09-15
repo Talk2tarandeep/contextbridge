@@ -76,11 +76,17 @@ class LoginLinkIssued(CBModel):
 
 
 class SessionIssued(CBModel):
-    """A signed session token for the web cookie. Never logged."""
+    """A signed session token for the web cookie. Never logged.
+
+    ``refresh_token`` is set only for cloud password sign-in (PLAN §18.3): local sign-in links
+    keep the single 8-hour session with no refresh token.
+    """
 
     token: str = Field(repr=False)
     expires_at: UTCDateTime
     user: UserInfo
+    refresh_token: str | None = Field(default=None, repr=False)
+    refresh_expires_at: UTCDateTime | None = None
 
 
 class HealthStatus(CBModel):

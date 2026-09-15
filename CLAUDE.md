@@ -18,7 +18,9 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   quality score, full handoff validation), Phase 13 (MCP server), Phase 14 (the `cb` CLI),
   Phase 15 (Frontend MVP-2) — MVP-1 is fully shipped; **the MVP-2 gate (success criteria 11: Git
   verifies the real state, and 12: MCP lets a compatible agent query context) is demonstrated —
-  MVP-2 is complete.** Final Polish (Phase 16+) is next.
+  MVP-2 is complete.** Phase 16 (auth and security hardening) is also done — see its own paragraph
+  below and [SECURITY.md](SECURITY.md) for the full threat-model review. Phase 17 (real-time,
+  WebSockets) is done too — see its own paragraph below. Final Polish continues with Phase 18+.
   Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
   `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
   `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
@@ -342,10 +344,119 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   unit-tested. New Vitest coverage for the phase's own acceptance (3):
   `ConflictCard.test.tsx`, `GitPanel.test.tsx`, `QualityRing.test.tsx`, plus the CONFLICT-grouping
   fix in `ProposalReview.test.tsx` and the warnings/override fix in `HandoffWizard.test.tsx`.
-- **Next: Phase 16, Auth and security hardening** (cloud registration, lockout, refresh rotation
-  with reuse detection, full CSP, audit-log UI for owners, the complete §18.9 security test suite,
-  `pip-audit`/`npm audit`, a threat-model review against §18.2). Deleting a session must follow
-  ADR-015 item 5 (composite keys are NO ACTION).
+  Phase 16 (auth and security hardening) closed the loop on §18: most of the §18.9 test suite
+  already existed, built up phase by phase and re-verified here (injection/secret corpora, the Git
+  canary, host/origin/CSRF, oversize/deep-JSON/bidi/ReDoS, lockout, MCP permission and rate-limit
+  tests, package-tamper detection via `ContextPackage`'s own hash check, `pip-audit`/`npm audit`
+  already wired into a dedicated CI job) — the real gaps were refresh-token rotation, the audit
+  log, project delete, and cloud registration, all genuinely new work. `RefreshTokenRecord`
+  (`domain/auth.py`) chains every token minted from one login by a shared `family_id`;
+  `AuthService.login_with_password` issues one only in cloud mode (`CoreSettings.access_ttl_minutes`
+  = 15, `refresh_ttl_days` = 7 — local mode keeps its single 8-hour link-based session, unchanged);
+  `refresh_session` rotates (revokes the presented token, mints a new one in the same family) and
+  `logout` revokes a family outright. Presenting an already-revoked token — indistinguishable, from
+  the server's side, between "the legitimate client already rotated past it" and "this is a replay
+  of a stolen token" — revokes the **whole family** (PLAN's own accepted trade-off), satisfying
+  acceptance (2); `REFRESH_TOKEN_PREFIX = "cbr_"` is registered with `domain/redact.py` like every
+  other ContextBridge-issued secret. `POST /auth/register` (`create_user` then the same
+  `login_with_password` path a returning user takes, so a new account gets the identical
+  access-plus-refresh pair) and `POST /auth/refresh` read the new `cb_refresh` cookie — httpOnly,
+  `SameSite=Strict`, and scoped to `/api/v1/auth` specifically so it is never sent to (or readable
+  via a bug in) any other route. The `audit_logs` table and its `AuditLogRepository` existed since
+  Phase 4 but were barely used (`project.create`, `context.commit` only); a shared
+  `repositories.new_audit_log` builder (used directly by services holding a `Database`, and behind
+  a new `AuditWriter` Protocol + `SqlAuditLogStore` for `AuthService`, which — like every store it
+  already depended on — has no `Database` of its own) now records the seven categories acceptance
+  (3) names: login (both the link and password paths), failed login, token create/revoke, handoff
+  created, export, project deleted, and `authz.denied` — the last one fires inside
+  `AuthService.authorize()` itself, so every service that calls it is covered automatically, with
+  no per-call-site opt-in to forget. One real bug surfaced and was fixed while wiring this in:
+  `authz.denied` fires precisely when a project may not exist at all (PLAN §18.4's "not visible"
+  branch covers both cases on purpose, so a caller can't tell them apart) — writing that id into
+  `audit_logs.project_id`, a real foreign key, would throw on a truly nonexistent project and turn
+  a clean 404 into a 500; the fix records it in the plain `entity_id` column instead and leaves
+  `project_id` NULL for that one action. `GET /projects/{pid}/audit` is owner-only
+  (`Action.ADMIN`, `ContextService.list_audit_log`) and renders as an `AuditLogCard` on the
+  Activity page (`apps/web/src/pages/ProjectActivity.tsx`) — PLAN's own route table had always
+  marked Activity "M2 / P" for exactly this: a real audit trail belongs there once one exists.
+  `DELETE /projects/{pid}` (`ContextService.delete_project`) was, like Phase 15's Publish-for-MCP,
+  schema-ready but never wired — `ProjectRepository.delete` and its ON DELETE CASCADEs existed
+  since Phase 4; the frontend's `DeleteProjectCard` (bottom of `ProjectOverview.tsx`) requires
+  typing the project's slug to confirm, the same friction a real `rm -rf` deserves. The full CSP
+  (`CONTENT_SECURITY_POLICY` in `apps/api/contextbridge_api/headers.py`,
+  `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`) applies to
+  every response except `/api/v1/docs`, which needs a relaxed policy to load Swagger UI's CDN
+  script — a deliberate, narrow exemption, not an oversight. The one genuinely new §18.9 test:
+  `tests/security/test_idor_matrix.py` walks the live FastAPI route table for every
+  `GET /projects/{pid}/...` route and asserts each one 404s for a project the actor does not own
+  — PLAN's own "automated cross-project matrix across every route" — rather than a hand-maintained
+  list that silently stops covering a route the day someone adds one. [SECURITY.md](SECURITY.md)
+  is the Phase 16 threat-model review itself: every §18.2 row (T1–T12) mapped to its control, its
+  test, and — where one exists — its residual risk stated plainly rather than hidden, satisfying
+  acceptance (1) and (4).
+  Phase 17 (real-time, WebSockets) added `WS /api/v1/ws`: one connection per browser tab,
+  authenticated with the same `cb_session` cookie every REST route uses, and origin- and
+  host-checked by hand inside the handler itself — `HostCheckMiddleware`/`OriginCheckMiddleware`/
+  `RequestContextMiddleware`/Starlette's own `CORSMiddleware` all gate on `scope["type"] == "http"`
+  and pass a WebSocket handshake straight through untouched, so none of the usual protection
+  applies to `/ws` unless this route repeats it (`apps/api/contextbridge_api/routers/ws.py`).
+  A client subscribes to a project by sending `{"action": "subscribe", "project_id": ...}` after
+  connecting (PLAN's own "per-project channels, with a membership check on subscribe" — a
+  post-connect message, not a URL parameter, is what makes that check re-run on every subscribe,
+  not just once at handshake time); the check is exactly `port.get_project(actor, project_id)`,
+  the same `Action.READ` floor every other read route already enforces, so a socket that isn't a
+  member gets `{"type": "error", ...}` for that one project, not a fabricated new authorization
+  path. Five events: `job.progress`, `job.done`, `context.version_created`, `git.synced`,
+  `conflict.created`. The core stays transport-agnostic (MCP and the CLI have no WebSocket
+  concept): a new `EventPublisher` Protocol (`services/interfaces.py`) — structurally identical in
+  spirit to Phase 16's `AuditWriter` — is injected into `ContextService`, `GitService` and
+  `ImportService`; `infra/events.NullEventPublisher` is the default every adapter except `apps/api`
+  gets. `ContextService.commit` (the one write path behind manual edits, restore, proposal apply,
+  *and* conflict resolution) publishes `context.version_created` once, after its transaction
+  commits — covering all four of those call sites for free. `ImportService` publishes
+  `job.progress` when a job moves to `running` and `job.done` at either terminal state (`_fail`, or
+  the success path in `_run_pipeline` — the pipeline's own granularity was already just those two
+  points; Phase 17 didn't invent new checkpoints), and `conflict.created` from `apply_proposal`,
+  but only for a conflict genuinely recorded as `unresolved` — one that arrived pre-resolved
+  (`accept_incoming`/`custom`/`keep_existing`) isn't "look at this," so `_record_conflict` now
+  returns the new row's id only when it actually needs a human. `GitService.sync` publishes
+  `git.synced` with the same `GitStateSummary` the REST route returns.
+  `apps/api/contextbridge_api/ws.py`'s `ConnectionHub` is the one piece that has to cross threads:
+  every service method here runs on FastAPI's threadpool (every route in this codebase is a sync
+  `def`, and import jobs run via `BackgroundTasks`) — never on the event loop that owns the
+  sockets — so `ConnectionHub.publish` (the method that satisfies `EventPublisher`) reaches the
+  loop with `asyncio.run_coroutine_threadsafe`, using a loop reference `create_app`'s `lifespan`
+  captures at startup. **The one real bug this phase produced, and the reason it has its own
+  regression test:** `create_app` originally built a *fresh* `ConnectionHub` whenever a caller
+  passed a pre-built `port`, instead of using the hub that caller had already wired into that
+  bridge's services — which is exactly what every real caller does (`manage.py`'s `serve()` needs
+  the bridge before it can print the sign-in link). Every WS test passed anyway, because they all
+  used the *other* shape (`create_app` building its own bridge+hub together) — the bug was only
+  caught by hand, running the real dev server in two browser tabs and watching the second one not
+  update. `create_app` now takes an explicit `ws_hub` parameter instead of guessing, `manage.py`
+  passes the same hub it gave the bridge, and
+  `tests/api/test_websockets.py::test_a_pre_built_bridge_and_hub_still_receive_events` pins the
+  externally-built-bridge shape down so this exact class of bug can't silently reappear. A second,
+  much smaller real gap: uvicorn has no WebSocket support at all without the `websockets` package
+  installed (`apps/api/pyproject.toml` now pins `websockets>=17,<18`) — it silently 404s every
+  upgrade request instead of erroring at startup, which is also why this only surfaced in the
+  browser, never in `TestClient`-based tests (their ASGI transport talks to the app directly,
+  bypassing uvicorn's protocol layer entirely).
+  The frontend (`apps/web/src/api/ws.ts`'s `RealtimeConnection`, a singleton) reconnects with
+  exponential backoff (1s, 2s, 4s, ... capped at 30s, reset to 1s after a successful reconnect) —
+  acceptance (4), covered by `ws.test.ts` against a fake `WebSocket` (jsdom's own would attempt a
+  real connection) driven with vitest's fake timers, not real ones. `useRealtime` (`api/hooks.ts`)
+  is mounted once per project, in `ProjectShell`, not per page: `context.version_created`/
+  `git.synced`/`conflict.created` all just invalidate `['context', projectId]`, since that one
+  query's `live` already carries Git state and open conflicts; `job.progress`/`job.done` instead
+  patch `['job', jobId]` directly, leaving `useJob`'s own 800ms polling as its fallback. The
+  Build list's "falls back to polling" is a slow (15s) poll of `['context', projectId]` that
+  `useRealtime` itself runs only while the socket is disconnected — nothing needed a second
+  polling path bolted onto a query that never had one.
+- **Next: Phase 18, Demo seed and UI polish** (`cb demo` / `make seed` running the SentinelPay
+  story as real imports through the real pipeline, a fixture repo with an uncommitted file for a
+  Git warning, the ⌘K command palette, keyboard shortcuts, the landing page). Deleting a session
+  must follow ADR-015 item 5 (composite keys are NO ACTION).
 - `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
   — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's
   cookie jar drops a `Set-Cookie` whose `Expires` is already in the past). If a whole batch of API

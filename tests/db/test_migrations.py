@@ -19,10 +19,11 @@ from contextbridge_core.settings import CoreSettings
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# PLAN §6 without refresh_tokens, which arrives with cloud sign-in in Phase 16.
+# PLAN §6, including refresh_tokens (Phase 16, cloud password sign-in).
 PLANNED_TABLES = {
     "users",
     "api_tokens",
+    "refresh_tokens",
     "login_links",
     "projects",
     "project_members",
