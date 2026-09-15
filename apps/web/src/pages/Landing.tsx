@@ -26,6 +26,7 @@ export default function Landing() {
   return (
     <main className="mx-auto flex min-h-svh max-w-4xl flex-col justify-center gap-10 px-6 py-16">
       <header className="space-y-4">
+        <img src="/brand/contextbridge-mark.png" alt="" aria-hidden="true" className="h-12 w-auto" />
         <Badge variant="secondary">Local-first · open source</Badge>
         <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">ContextBridge</h1>
         <p className="max-w-xl text-lg text-muted-foreground">

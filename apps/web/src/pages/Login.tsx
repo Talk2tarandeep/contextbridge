@@ -33,6 +33,12 @@ export default function Login() {
   return (
     <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6">
       <div className="space-y-1 text-center">
+        <img
+          src="/brand/contextbridge-mark.png"
+          alt=""
+          aria-hidden="true"
+          className="mx-auto h-10 w-auto"
+        />
         <h1 className="text-2xl font-semibold tracking-tight">ContextBridge</h1>
         <p className="text-sm text-muted-foreground">Move your work, not your explanation.</p>
       </div>

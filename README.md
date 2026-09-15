@@ -1,3 +1,5 @@
+<img src="apps/web/public/brand/contextbridge-hero.png" alt="ContextBridge" width="220" />
+
 # ContextBridge
 
 > Move your work, not your explanation.

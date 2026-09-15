@@ -35,7 +35,8 @@ export function AppShell() {
   return (
     <div className="grid min-h-svh grid-cols-[240px_1fr]">
       <aside className="flex flex-col gap-6 border-r px-3 py-4">
-        <div className="px-2">
+        <div className="flex items-center gap-2 px-2">
+          <img src="/brand/contextbridge-mark.png" alt="" aria-hidden="true" className="h-6 w-auto" />
           <span className="text-lg font-semibold tracking-tight">ContextBridge</span>
         </div>
         <nav className="flex flex-col gap-1" aria-label="Primary">
