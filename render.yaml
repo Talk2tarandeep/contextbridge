@@ -90,12 +90,10 @@ services:
         sync: false
     # Cloud mode refuses to start on an outdated schema (`migrate_database`'s own rule) rather
     # than auto-migrating like local mode does. Free-plan services have no shell/SSH access AND
-    # (confirmed live, by Render's own Blueprint validator) no preDeployCommand support - so the
-    # migration is folded into the container's own startup command instead, overriding the
-    # Dockerfile's CMD. This runs on every boot, including every free-tier wake from spin-down,
-    # which is harmless: migrate_database only applies pending migrations and is a fast no-op once
-    # the schema is already current. `migrate` exits non-zero on failure (an uncaught exception
-    # from migrate_database), so `&&` correctly refuses to start `serve` against a broken schema.
-    dockerCommand: >-
-      sh -c "python -m contextbridge_api.manage migrate &&
-      python -m contextbridge_api.manage serve"
+    # (confirmed live, by Render's own Blueprint validator) no preDeployCommand support - and a
+    # `dockerCommand` string here doesn't get real shell parsing either (confirmed live: it tried
+    # to exec the whole "cmd1 && cmd2" string as one literal command name and failed). So the
+    # migrate-then-serve step lives in docker/entrypoint.sh, baked into the image's own CMD
+    # instead - no dockerCommand override needed here at all. Runs on every boot, including every
+    # free-tier wake from spin-down, which is harmless: migrate_database only applies pending
+    # migrations and is a fast no-op once the schema is already current.

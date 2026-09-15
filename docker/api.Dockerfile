@@ -31,14 +31,15 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     CB_API_HOST=0.0.0.0 \
     CB_API_PORT=8787
 
+COPY docker/entrypoint.sh /app/entrypoint.sh
+
 USER contextbridge
 WORKDIR /app
 EXPOSE 8787
 
-# `manage.py serve` (not a bare uvicorn invocation) so cloud mode gets the same startup guards
-# `make serve` gets locally - validate_production_settings refuses to boot with debug on,
-# insecure cookies, or a non-HTTPS CB_API_PUBLIC_URL (PLAN §19 Phase 19 acceptance 4) - and the
-# database is migrated automatically only in local mode, matching `migrate_database`'s own
-# "cloud mode refuses to start on an outdated schema" rule: run `manage.py migrate` as a separate
-# deploy step before starting this container in cloud mode.
-CMD ["python", "-m", "contextbridge_api.manage", "serve"]
+# entrypoint.sh runs `manage.py migrate` then execs `manage.py serve` (not a bare uvicorn
+# invocation, so cloud mode gets the same startup guards `make serve` gets locally -
+# validate_production_settings refuses to boot with debug on, insecure cookies, or a non-HTTPS
+# CB_API_PUBLIC_URL, PLAN §19 Phase 19 acceptance 4). Baked into the image's own CMD rather than
+# left to a host's deploy-step config, so `docker run` and every host behave identically.
+CMD ["/app/entrypoint.sh"]
