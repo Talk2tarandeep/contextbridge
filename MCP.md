@@ -7,8 +7,12 @@ tools have no parameter to name one with.
 ## Install
 
 ```bash
-python -m contextbridge_cli.mcp_install --project <slug>
+cb mcp install --project <slug>
 ```
+
+(equivalently, `python -m contextbridge_cli.mcp_install --project <slug>` — both call the same
+`install()` and behave identically; the standalone form predates the full `cb` CLI, built in
+Phase 13 ahead of it, and still works for scripts written against it.)
 
 This mints a project-scoped API token (permission `propose` by default; pass `--permission read`
 for a read-only agent), stores it in `~/.contextbridge/credentials.toml` (mode 0600, keyed by
@@ -19,9 +23,7 @@ project id — **never** written into the host config below), and writes:
   from the working directory, with no `--project` argument needed.
 
 Only clients verified below are accepted by `--client` (default `claude-code`); everything else is
-told the two config values to enter by hand. The full `cb mcp install` command (interactive
-confirmation, other providers) arrives with the rest of the `cb` CLI in Phase 14 — this is its real
-body, already wired to the same `ContextBridgePort.create_token`.
+told the two config values to enter by hand.
 
 ## What it exposes (PLAN §15.5-15.7)
 

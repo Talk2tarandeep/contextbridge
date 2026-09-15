@@ -1,8 +1,11 @@
-import { AlertCircle, ArrowRight, CheckCircle2, Clock, GitCommitHorizontal, User } from 'lucide-react'
+import { AlertCircle, ArrowRight, CheckCircle2, Clock, GitCommitHorizontal, ShieldAlert, User } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useProjectContext } from '@/api/hooks'
+import { toast } from 'sonner'
+import { useGitSync, useProjectContext } from '@/api/hooks'
 import { ErrorState } from '@/components/ErrorState'
+import { GitPanel } from '@/components/git/GitPanel'
 import { LoadingState } from '@/components/LoadingState'
+import { QualityDimensions, QualityRing } from '@/components/quality/QualityRing'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,6 +14,7 @@ import { useProjectOutlet } from '@/lib/project-outlet'
 export default function ProjectOverview() {
   const { project } = useProjectOutlet()
   const ctx = useProjectContext(project.id)
+  const sync = useGitSync(project.id)
 
   if (ctx.isPending) return <LoadingState rows={4} />
   if (ctx.isError) return <ErrorState error={ctx.error} title="Couldn't load the context" />
@@ -68,6 +72,58 @@ export default function ProjectOverview() {
             </Button>
           </CardContent>
         </Card>
+      ) : null}
+
+      {(live.open_conflicts ?? []).length > 0 ? (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="flex items-center justify-between py-4">
+            <div className="flex items-center gap-2 text-sm">
+              <ShieldAlert className="size-4 text-destructive" />
+              {(live.open_conflicts ?? []).length} unresolved conflict{(live.open_conflicts ?? []).length === 1 ? '' : 's'}.
+            </div>
+            <Button asChild size="sm" variant="outline">
+              <Link to={`/app/p/${project.id}/conflicts`}>
+                Resolve <ArrowRight />
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Context quality</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <QualityRing quality={live.quality} />
+          <div className="min-w-0 flex-1">
+            <QualityDimensions quality={live.quality} />
+          </div>
+        </CardContent>
+      </Card>
+
+      {project.repo_path ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold tracking-tight">Git</h2>
+            <Button asChild size="sm" variant="ghost">
+              <Link to={`/app/p/${project.id}/git`}>
+                Full view <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+          <GitPanel
+            state={live.git}
+            repoLinked
+            syncing={sync.isPending}
+            onSync={() => {
+              sync.mutate(undefined, {
+                onSuccess: () => { toast.success('Synced.') },
+                onError: (error) => { toast.error(error instanceof Error ? error.message : 'Could not sync.') },
+              })
+            }}
+          />
+        </div>
       ) : null}
 
       <Card>

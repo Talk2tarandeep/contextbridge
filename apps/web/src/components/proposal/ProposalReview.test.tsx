@@ -11,8 +11,19 @@ function makeProposal(overrides: Partial<ProposalView> = {}): ProposalView {
     status: 'pending',
     created_at: '2026-09-14T00:00:00Z',
     expires_at: '2026-09-15T00:00:00Z',
-    counts: { auto: 1, review: 1, quarantined: 1, skipped: 1, conflict: 0 },
+    counts: { auto: 1, review: 1, quarantined: 1, skipped: 1, conflict: 1 },
     changes: [
+      {
+        id: 'chg_conflict',
+        op: 'update_item_fields',
+        section: 'decisions',
+        cls: 'CONFLICT',
+        fingerprint: 'fp_conflict',
+        reason_code: 'DECISION_VALUE_CHANGED',
+        message: 'Contradicts an active decision',
+        after: { decision: 'Use MongoDB' },
+        before: { decision: 'Use PostgreSQL' },
+      },
       {
         id: 'chg_auto',
         op: 'add_item',
@@ -71,12 +82,22 @@ describe('ProposalReview', () => {
 
     expect(screen.getByText('Auto-merged (1)')).toBeInTheDocument()
     expect(screen.getByText('Needs review (1)')).toBeInTheDocument()
+    expect(screen.getByText("Conflicts with what's already recorded (1)")).toBeInTheDocument()
     expect(screen.getByText('Quarantined (1)')).toBeInTheDocument()
     expect(screen.getByText('Skipped, likely duplicates (1)')).toBeInTheDocument()
     expect(screen.getByText(/we switched to Postgres/)).toBeInTheDocument()
   })
 
-  it('pre-selects auto changes and applies with the selected ids', () => {
+  it('shows a conflict change with no checkbox to select it', () => {
+    render(
+      <ProposalReview proposal={makeProposal()} onApply={vi.fn()} onReject={vi.fn()} applying={false} rejecting={false} />,
+    )
+
+    expect(screen.getByText('Contradicts an active decision')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Recorded as a conflict')).not.toBeInTheDocument()
+  })
+
+  it('pre-selects auto changes and applies with the selected ids, never a conflict id', () => {
     const onApply = vi.fn()
     render(
       <ProposalReview proposal={makeProposal()} onApply={onApply} onReject={vi.fn()} applying={false} rejecting={false} />,

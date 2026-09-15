@@ -316,9 +316,13 @@ def build_server(port: ContextBridgePort, binding: Binding) -> MCPServer:
 
     @server.resource("contextbridge://project/handoff/latest")
     def resource_latest_handoff() -> str:
-        # "Publish for MCP" (PLAN §12.1) is MVP-2 roadmap work with no publish mechanism built
-        # yet; this stays an honest, stable placeholder rather than a partial implementation.
-        return "No handoff has been published for MCP yet."
+        # "Publish for MCP" (PLAN §12.1, Phase 15): a project owner marks one handoff as
+        # `published_handoff_id` from the web UI; this resource serves exactly that one, or the
+        # honest placeholder below if nothing has been published yet.
+        published_handoff_id = port.get_project(actor, project_id).published_handoff_id
+        if published_handoff_id is None:
+            return "No handoff has been published for MCP yet."
+        return port.get_handoff(actor, project_id, published_handoff_id).content_markdown
 
     @server.resource("contextbridge://project/versions/{number}")
     def resource_version(number: int) -> str:

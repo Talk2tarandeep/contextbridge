@@ -33,6 +33,10 @@ export function HandoffWizard({
   onCopy,
   downloadJsonUrl,
   downloadMarkdownUrl,
+  isPublished,
+  onPublish,
+  onUnpublish,
+  publishing,
 }: {
   target: HandoffTarget
   onTargetChange: (target: HandoffTarget) => void
@@ -49,6 +53,10 @@ export function HandoffWizard({
   onCopy: () => void
   downloadJsonUrl?: string
   downloadMarkdownUrl?: string
+  isPublished?: boolean
+  onPublish?: () => void
+  onUnpublish?: () => void
+  publishing?: boolean
 }) {
   if (handoff) {
     return (
@@ -57,6 +65,10 @@ export function HandoffWizard({
         onCopy={onCopy}
         downloadJsonUrl={downloadJsonUrl}
         downloadMarkdownUrl={downloadMarkdownUrl}
+        isPublished={isPublished}
+        onPublish={onPublish}
+        onUnpublish={onUnpublish}
+        publishing={publishing}
       />
     )
   }
@@ -109,7 +121,11 @@ export function HandoffWizard({
             </div>
           ))}
 
-          {validation.has_warnings && !validation.ok ? (
+          {!validation.ok ? (
+            <p className="text-sm text-destructive">
+              A blocking check failed above - fix it before a handoff can be created here.
+            </p>
+          ) : validation.has_warnings ? (
             <label className="flex items-center gap-2 text-sm">
               <Checkbox
                 checked={overrideWarnings}
@@ -121,7 +137,10 @@ export function HandoffWizard({
             </label>
           ) : null}
 
-          <Button disabled={creating || (!validation.ok && !overrideWarnings)} onClick={onCreate}>
+          <Button
+            disabled={creating || !validation.ok || (validation.has_warnings && !overrideWarnings)}
+            onClick={onCreate}
+          >
             {creating ? 'Creating…' : 'Create handoff'}
           </Button>
         </div>

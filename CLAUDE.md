@@ -15,8 +15,10 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   Phase 6 (extraction pipeline and proposals, MVP-1 merge), Phase 7 (semantic diff, history,
   restore, "what changed"), Phase 8 (Handoff v1), Phase 9 (Frontend MVP-1), Phase 10 (Git
   verification), Phase 11 (full merge rules and conflict detection), Phase 12 (compression,
-  quality score, full handoff validation), Phase 13 (MCP server) — MVP-1 is fully shipped; MVP-2
-  is underway.
+  quality score, full handoff validation), Phase 13 (MCP server), Phase 14 (the `cb` CLI),
+  Phase 15 (Frontend MVP-2) — MVP-1 is fully shipped; **the MVP-2 gate (success criteria 11: Git
+  verifies the real state, and 12: MCP lets a compatible agent query context) is demonstrated —
+  MVP-2 is complete.** Final Polish (Phase 16+) is next.
   Creating a project makes v1; `POST /context/ops` and the entity shortcuts (`/tasks`,
   `/decisions`, `/failures`, `/bugs`, `/notes`, `/tech`, `/files`) create v2, v3, ... via
   `ContextService.commit` (optimistic locking on `base_version`). `ContextOp`s live in
@@ -209,9 +211,141 @@ ContextBridge is a local-first, versioned project-knowledge store for AI-assiste
   **Not yet run: the PLAN §19 Phase 13 acceptance (4) manual trial in the real Claude Code app**
   (only the SDK-client integration tests have exercised the protocol layer) — see MCP.md's host
   compatibility table, which is honest about this gap rather than claiming it.
-- **Next: Phase 14, CLI** (`cb` Typer app: all §16.3 commands beyond the `mcp install` body already
-  built, config/credential files, Rich output, exit codes, `cb doctor`). Deleting a session must
-  follow ADR-015 item 5 (composite keys are NO ACTION).
+  Phase 14 (`cli/contextbridge_cli/`) built the real `cb` Typer app on top of the `mcp install` body
+  Phase 13 already had. Every command follows §16.1 exactly: parse, build a `LocalContextBridge`
+  (`binding.open_bridge`), call one port method as the local owner (`binding.owner_actor` —
+  `cb` never needs its own API token; it *is* the trusted local process, like `mcp_install.main()`
+  already was), render with Rich. `binding.py` resolves `--project <slug>` →
+  `CONTEXTBRIDGE_PROJECT` → `.contextbridge/project.toml` walk-up, the same order and file format
+  the MCP server binds with (PLAN §15.3) — re-implemented here rather than imported, since adapters
+  may not import each other's code; `write_project_toml` is the one place both `cb init` and
+  `cb mcp install` write that file, so the format can't drift between them. `errors.handle_errors`
+  is the single `@handle_errors` decorator every command wraps itself in: it catches
+  `ContextBridgeError` and exits with `exc.spec.cli_exit` (PLAN §14.2) printing one sanitized line,
+  falling back to exit 10 for anything unexpected (`CB_DEBUG=1` shows the traceback). `cli_state.py`
+  (CLI-only, unlike `credentials.toml`: neither the MCP server nor the API ever reads these) holds
+  `~/.contextbridge/config.toml` (default target/budget, unused by any command yet — no acceptance
+  criterion needs a default-reading command, so nothing reads it back) and `state.toml` ("last seen
+  version" per project, read and updated by `cb changes`).
+  `cb tasks|decisions|failures|bugs add|list|...` (`commands/entities.py`) share one
+  `_add`/`_set_status`/`_list` implementation over the generic `AddItem`/`SetItemStatus` ops — the
+  same path `cb edit` and the web UI's inline edit use — but each entity only exposes the
+  status-transition subcommands its own schema actually supports: PLAN §16.3's bracket notation
+  ("add|done|start|list") is illustrative, not identical across entities, since failed attempts
+  have no status field at all (only `outcome`, set once) and bugs have their own open/resolved/
+  wontfix vocabulary rather than tasks' five-value one.
+  `cb edit` (`yaml_edit.py`) dumps the whole `ContextContent` to YAML, opens `$EDITOR` (`click.edit`,
+  already a transitive dependency via Typer), and diffs the edited YAML against the original to
+  build `ContextOp`s itself — `AddItem` for an entry with no `id`, `ArchiveItem` for an id that
+  disappeared, `UpdateItemFields` with *only* the fields that actually changed. This is CLI-side,
+  independent-looking logic rather than a reuse of `domain.diff.ops_from_diff` (which computes the
+  same *kind* of thing for `restore`) because adapters cannot import `contextbridge_core.domain` —
+  duplicating the "diff two contents into ops" idea at this small scale was the only option, not an
+  oversight. One real, checked gap: a *new* architecture component needs a system-assigned `cmp_`
+  id, and only `domain.ids.new_id` (equally off-limits to an adapter) can mint one safely, so adding
+  one through `cb edit` is refused with a clear message (existing components stay fully editable) —
+  use the web UI for that, same as decision-supersede below.
+  `cb save` (`commands/save_cmds.py`) runs `start_import` → `run_import_job` synchronously (a CLI
+  call is already one blocking round trip; there is no polling client to report progress to) →
+  `get_proposal`, then either auto-applies every `AUTO`-class change (`--yes`, matching PLAN's own
+  `cb save fixture.md --yes` acceptance example) or walks the reviewer through AUTO/REVIEW/CONFLICT/
+  QUARANTINE interactively — CONFLICT only offers `defer`/`keep_existing`/`accept_incoming` from the
+  CLI (a `custom` resolution needs a structured replacement value; use `cb conflicts resolve
+  --custom` afterwards, or the web UI), and QUARANTINE is never applied without an explicit
+  `--release-quarantine <id>`, which is added to `selected_change_ids` automatically since
+  `apply_proposal` only honors a released quarantine id that is *also* selected.
+  `cb handoff`'s exit code deliberately does not come from `create_handoff`'s own error path: PLAN's
+  own exit-code table promises `2` specifically for "handoff warnings not overridden", but
+  `create_handoff` raises plain `VALIDATION_ERROR` (exit 1) for that case internally (only a
+  *blocking* check failure raises `HANDOFF_BUDGET_TOO_SMALL`, which does map to exit 2). So `cb
+  handoff` calls `validate_handoff` itself first, prints the full checklist either way, and exits 2
+  directly when there are unoverridden warnings — matching PLAN's table exactly, at the cost of one
+  extra port call. `cb resume` renders through `render_context` (the same unstored preview MCP's
+  `get_project_context` uses) rather than `create_handoff` as PLAN's table literally says, since
+  "prompt only" in that table means exactly what `render_context` already is: a read, not a stored
+  `Handoff` row. `cb git` is two explicit subcommands (`status`, `sync`) rather than PLAN's `cb git
+  [sync]` bare-form shorthand, because Typer's group-level vs subcommand-level option parsing makes
+  a shared `--project` ambiguous about which side of the optional subcommand name it belongs on.
+  `cb import FILE` validates a `.contextbridge.json` package (parses it, reports its integrity
+  check's own result) but does not apply it — the package-import merge path doesn't exist at the
+  core level yet, exactly the gap MCP.md already documents for MCP's own package-import path, so
+  the CLI is honest about the same gap rather than faking a different behavior. `cb server` shells
+  out to `python -m contextbridge_api.manage serve` (a process boundary, not an import, so it stays
+  outside the adapter-independence contract) and forwards only `--port`, matching that command's
+  actual signature — there is no `--host` override, on purpose: PLAN §18.8 fixes local mode to
+  127.0.0.1 only. `cb doctor` runs Python/git/provider-key/credentials-permission checks plus one
+  real integrity check — constructing `ProjectContext` re-validates `meta.content_hash` against the
+  content (`schema/snapshot.check_hash`) on every `get_context` call, so a deliberately corrupted
+  `context_versions.content_hash` surfaces as a caught `ValidationError`, reported as a failed check
+  (exit 10) rather than an unhandled crash. `cb demo` (PLAN's own table marks it stage **P**, not
+  **M2**) is deferred along with every other post-MVP-2 item, not built speculatively.
+  Every command was exercised for real end to end (`cb init` → `cb tasks add` → `cb save --yes` →
+  `cb status`/`cb log`/`cb diff` → `cb handoff --force` → `cb resume` → `cb export`/`cb import` →
+  `cb doctor` → `cb mcp install`), not just unit-tested — `tests/cli/test_e2e.py` covers the PLAN
+  §19 Phase 14 acceptance (1) scripted run, `tests/cli/test_doctor.py` covers acceptance (4) against
+  a real corrupted row, and `tests/cli/test_yaml_edit.py` covers `ops_from_edit` as pure functions
+  against the SentinelPay fixture. `typer`/`rich`/`pyyaml`/`tomli-w` are now pinned in
+  `cli/pyproject.toml`; `flake8-bugbear`'s `extend-immutable-calls` was extended with
+  `typer.Argument`/`typer.Option` in the root `pyproject.toml`, since Typer's own pattern of calling
+  them as parameter defaults is not the mutable-default bug B008 otherwise catches.
+  Phase 15 (Frontend MVP-2) needed one small backend addition first: "Publish for MCP" (PLAN
+  §12.1) was schema-ready since Phase 4 (`projects.published_handoff_id`, `settings.mcp_auto_apply`
+  both already existed) but had no service method and no read path exposing either — the MCP
+  resource `contextbridge://project/handoff/latest` was a hardcoded placeholder, and `ProjectSummary`
+  didn't return `mcp_auto_apply` at all, so the Phase 13 toggle had nothing to reflect its own state
+  back. `HandoffService.publish_handoff`/`unpublish_handoff` (`Action.ADMIN`, same class of decision
+  as `set_mcp_auto_apply` — an owner deciding what an MCP client can read) set/clear
+  `projects.published_handoff_id`; `ProjectSummary` gained both fields; `resource_latest_handoff`
+  now actually reads `published_handoff_id` and serves that handoff's `content_markdown`, or the
+  same honest placeholder if nothing is published yet — verified against the real MCP resource
+  read in `tests/mcp/test_server.py`, not just the REST endpoint. New routes:
+  `POST/DELETE /projects/{pid}/handoffs/{hid}/publish` and `.../handoffs/publish`.
+  Two real bugs surfaced in the Phase 9 frontend while building the conflicts UI, and were fixed
+  as part of this phase rather than worked around: `ProposalReview.tsx` grouped `CONFLICT`-class
+  changes into "Needs review" with a checkbox, but `apply_proposal` explicitly rejects a `CONFLICT`
+  id in `selected_change_ids` (it belongs only in `conflict_choices`) — checking one and clicking
+  Apply was a guaranteed API error, never exercised by a test because no fixture had a CONFLICT
+  change. Fixed by giving CONFLICT its own, checkbox-less section ("recorded as a conflict when
+  applied"); confirmed live end-to-end in the browser: importing the PLAN's own PostgreSQL-vs-
+  MongoDB worked example now shows the conflict correctly excluded from the Apply selection, and
+  resolving it afterward on the new Conflicts page produces the real new version. Separately,
+  `HandoffWizard.tsx` gated the "Create anyway" override checkbox on `!validation.ok`, but `ok` is
+  `false` **only** when a *blocking* check fails (`schema/handoff.ValidationResult`) — a real
+  warning-only response (`ok: true, has_warnings: true`) never showed the override checkbox at all,
+  and the Create button's own disabled condition let a warnings-only handoff attempt creation
+  without `override_warnings`, which the API then rejects. The existing test's own fixture had this
+  backwards too (`ok: false` for a "warning-only" case) and was masking it. Fixed by gating on
+  `has_warnings` for the checkbox and `!ok || (has_warnings && !overrideWarnings)` for the button;
+  a new test locks in the blocking-and-warnings-together case (no override, no matter what).
+  `components/conflicts/ConflictCard.tsx` (side-by-side existing/incoming JSON, provenance, and
+  keep/accept/custom actions — "custom" opens a JSON textarea seeded with the existing value, since
+  `ResolveConflictRequest.custom_value` is a free-form object with no per-kind schema to build a
+  narrower form from) and `components/git/GitPanel.tsx` (branch/head/counts/findings/changed-files/
+  recent-commits, plus Sync) are both dumb, prop-driven components reused verbatim on their own
+  pages (`ProjectConflicts.tsx`, `ProjectGit.tsx`) and embedded live on `ProjectOverview.tsx` —
+  Overview's own Sync button is wired to a real `useGitSync`, not a no-op, so "sync from the
+  summary card" actually works. `components/quality/QualityRing.tsx` is a plain inline SVG (no
+  charting library) whose text scales with its `size` prop (`fontSize: size * 0.24`, sub-label
+  hidden below 64px) specifically so the same component reads correctly both as Overview's large
+  ring-with-reasons and as the dashboard's small per-project health badge
+  (`Projects.tsx`'s `ProjectHealthBadges`, which also shows the most-recent handoff's compression
+  percentage — `list_handoffs` orders oldest-first by ULID, so "most recent" is `.at(-1)`, not
+  `[0]`). `ProjectActivity.tsx` (the "Activity" timeline) is built entirely from data every project
+  already has — versions plus sessions, interleaved by timestamp — since the durable, per-action
+  audit log is Phase 16 (Final Polish) work; PLAN's own route table marks Activity "M2 / P", and
+  this is what "what happened and who did it" looks like before that log exists, not a placeholder
+  for it. `pages/Mcp.tsx` (global `/app/mcp`, project-selector-driven) and the shared
+  `components/tokens/TokenTable.tsx` (also used by `Settings.tsx`'s now-real token management card)
+  cover per-client setup, the `mcp_auto_apply` toggle, and MCP-scoped token creation/revocation —
+  all exercised for real end to end in the browser (create, list, revoke; toggle auto-apply on and
+  off; publish and unpublish a handoff and confirm the MCP resource actually changes), not just
+  unit-tested. New Vitest coverage for the phase's own acceptance (3):
+  `ConflictCard.test.tsx`, `GitPanel.test.tsx`, `QualityRing.test.tsx`, plus the CONFLICT-grouping
+  fix in `ProposalReview.test.tsx` and the warnings/override fix in `HandoffWizard.test.tsx`.
+- **Next: Phase 16, Auth and security hardening** (cloud registration, lockout, refresh rotation
+  with reuse detection, full CSP, audit-log UI for owners, the complete §18.9 security test suite,
+  `pip-audit`/`npm audit`, a threat-model review against §18.2). Deleting a session must follow
+  ADR-015 item 5 (composite keys are NO ACTION).
 - `tests/helpers.ManualClock` now defaults to the real current time, not a hardcoded calendar date
   — a frozen past date breaks every cookie-based sign-in test once real time passes it (httpx's
   cookie jar drops a `Set-Cookie` whose `Expires` is already in the past). If a whole batch of API

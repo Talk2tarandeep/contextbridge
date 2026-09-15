@@ -42,6 +42,14 @@ export type Constraint = Schemas['Constraint']
 export type StateNote = Schemas['StateNote']
 export type NextAction = Schemas['NextAction']
 export type Preference = Schemas['Preference']
+export type ConflictView = Schemas['ConflictView']
+export type GitStateSummary = Schemas['GitStateSummary']
+export type QualityReport = Schemas['QualityReport']
+export type QualityDimension = Schemas['QualityDimension']
+export type TokenSummary = Schemas['TokenSummary']
+export type TokenCreated = Schemas['TokenCreated']
+export type TokenPermission = Schemas['TokenCreateRequest']['permission']
+export type TokenClientKind = Schemas['TokenCreateRequest']['client_kind']
 
 // ------------------------------------------------------------------ auth
 
@@ -95,6 +103,26 @@ export function useCreateProject() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
     },
+  })
+}
+
+export function useSetMcpAutoApply(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) =>
+      api.patch<ProjectSummary>(`/projects/${projectId}/mcp-auto-apply`, { enabled }),
+    onSuccess: (project) => {
+      queryClient.setQueryData(['project', projectId], project)
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+    },
+  })
+}
+
+export function useQuality(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['quality', projectId],
+    queryFn: () => api.get<QualityReport>(`/projects/${projectId}/quality`),
+    enabled: projectId !== undefined,
   })
 }
 
@@ -326,6 +354,100 @@ export function useExportProject(projectId: string | undefined) {
     queryKey: ['export', projectId],
     queryFn: () => api.get<Schemas['ContextPackage']>(`/projects/${projectId}/export`),
     enabled: false,
+  })
+}
+
+/** "Publish for MCP" (PLAN §12.1): marks one handoff as the project's `published_handoff_id`, the
+ * one served at the MCP resource `contextbridge://project/handoff/latest`. */
+export function usePublishHandoff(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (handoffId: string) =>
+      api.post<ProjectSummary>(`/projects/${projectId}/handoffs/${handoffId}/publish`),
+    onSuccess: (project) => {
+      queryClient.setQueryData(['project', projectId], project)
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+    },
+  })
+}
+
+export function useUnpublishHandoff(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.delete<ProjectSummary>(`/projects/${projectId}/handoffs/publish`),
+    onSuccess: (project) => {
+      queryClient.setQueryData(['project', projectId], project)
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+    },
+  })
+}
+
+// ------------------------------------------------------------------ conflicts
+
+export function useConflicts(projectId: string | undefined, status?: string) {
+  return useQuery({
+    queryKey: ['conflicts', projectId, status],
+    queryFn: () => api.get<ConflictView[]>(`/projects/${projectId}/conflicts`, { status }),
+    enabled: projectId !== undefined,
+  })
+}
+
+export function useResolveConflict(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ conflictId, ...body }: { conflictId: string } & Schemas['ResolveConflictRequest']) =>
+      api.post<ConflictView>(`/projects/${projectId}/conflicts/${conflictId}/resolve`, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['conflicts', projectId] })
+      invalidateAfterCommit(queryClient, projectId)
+    },
+  })
+}
+
+// ------------------------------------------------------------------ git
+
+export function useGitState(projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['git', projectId],
+    queryFn: () => api.get<GitStateSummary | null>(`/projects/${projectId}/git`),
+    enabled: projectId !== undefined,
+  })
+}
+
+export function useGitSync(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<GitStateSummary>(`/projects/${projectId}/git/sync`),
+    onSuccess: (state) => {
+      queryClient.setQueryData(['git', projectId], state)
+      void queryClient.invalidateQueries({ queryKey: ['context', projectId] })
+    },
+  })
+}
+
+// ------------------------------------------------------------------ API tokens
+
+export function useTokens() {
+  return useQuery({ queryKey: ['tokens'], queryFn: () => api.get<TokenSummary[]>('/auth/tokens') })
+}
+
+export function useCreateToken() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['TokenCreateRequest']) => api.post<TokenCreated>('/auth/tokens', body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['tokens'] })
+    },
+  })
+}
+
+export function useRevokeToken() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (tokenId: string) => api.delete<void>(`/auth/tokens/${tokenId}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['tokens'] })
+    },
   })
 }
 

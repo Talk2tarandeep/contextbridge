@@ -9,3 +9,5 @@ pip-audit==2.10.1
 hypothesis==6.168.0
 # HTTP client used by Starlette's TestClient in API tests
 httpx2==2.12.0
+# Type stubs for mypy --strict (cli/contextbridge_cli's `cb edit` uses PyYAML at runtime)
+types-PyYAML==6.0.12.20260906

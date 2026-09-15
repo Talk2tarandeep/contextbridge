@@ -71,7 +71,11 @@ export function ProposalReview({
   rejecting: boolean
 }) {
   const auto = proposal.changes.filter((change) => change.cls === 'AUTO')
-  const review = proposal.changes.filter((change) => change.cls === 'REVIEW' || change.cls === 'CONFLICT')
+  const review = proposal.changes.filter((change) => change.cls === 'REVIEW')
+  // CONFLICT changes can never go in `selected_change_ids` (the API rejects that outright) - they
+  // are always recorded as a `conflicts` row when the proposal is applied, resolved afterward on
+  // the Conflicts page (PLAN §9.8-9.9). Shown here only so the reviewer knows they exist.
+  const conflicts = proposal.changes.filter((change) => change.cls === 'CONFLICT')
   const quarantine = proposal.changes.filter((change) => change.cls === 'QUARANTINE')
   const skip = proposal.changes.filter((change) => change.cls === 'SKIP')
 
@@ -139,6 +143,22 @@ export function ProposalReview({
                   setSelected((prev) => toggle(prev, change.id, on))
                 }}
               />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {conflicts.length > 0 ? (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Conflicts with what's already recorded ({conflicts.length})</h3>
+          <p className="text-xs text-muted-foreground">
+            {isDecided
+              ? 'These were recorded as conflicts - resolve them on the Conflicts page.'
+              : "Applying will record these as conflicts, to resolve afterward on the Conflicts page - nothing here is overwritten automatically."}
+          </p>
+          <div className="space-y-2">
+            {conflicts.map((change) => (
+              <ChangeRow key={change.id} change={change} checkLabel="Recorded as a conflict" />
             ))}
           </div>
         </section>

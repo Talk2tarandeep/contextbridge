@@ -14,6 +14,7 @@ from typing import Any
 from contextbridge_core import credentials
 from contextbridge_core.local import LocalContextBridge
 from contextbridge_core.schema.auth import Actor
+from contextbridge_core.schema.handoff import HandoffCreateRequest
 from contextbridge_core.schema.ops import AddItem, SetItemStatus
 from contextbridge_core.schema.tokens import TokenCreateRequest
 from tests.mcp.conftest import mcp_session, seed_mcp_project
@@ -112,6 +113,37 @@ def test_1_every_tool_resource_and_prompt_can_be_called_over_stdio(
             assert resumed.messages
 
     run(scenario())
+
+
+# ------------------------------------------------------------------ Phase 15: Publish for MCP
+
+
+def test_1_handoff_latest_serves_the_published_handoff_once_one_exists(
+    bridge: LocalContextBridge, database_url: str, tmp_path: Path
+) -> None:
+    project_id = seed_mcp_project(bridge, slug="sentinelpay")
+    seed_well_formed_content(bridge, project_id)
+    actor = owner_actor(bridge)
+
+    async def read_latest() -> str:
+        async with mcp_session(
+            data_dir=str(tmp_path), database_url=database_url, slug="sentinelpay"
+        ) as session:
+            result = await session.read_resource("contextbridge://project/handoff/latest")
+            (content,) = result.contents
+            assert hasattr(content, "text")
+            return content.text  # type: ignore[union-attr]
+
+    assert run(read_latest()) == "No handoff has been published for MCP yet."
+
+    handoff = bridge.create_handoff(
+        actor, project_id, HandoffCreateRequest(target="generic", override_warnings=True)
+    )
+    bridge.publish_handoff(actor, project_id, handoff.id)
+
+    published_text = run(read_latest())
+    assert "Implement JWT auth" in published_text
+    assert published_text == handoff.content_markdown
 
 
 # ------------------------------------------------------------------ acceptance (2): auto-apply

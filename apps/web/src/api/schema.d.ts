@@ -508,6 +508,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/handoffs/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unpublish Handoff */
+        delete: operations["unpublish_handoff_api_v1_projects__project_id__handoffs_publish_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/handoffs/validate": {
         parameters: {
             query?: never;
@@ -553,6 +570,23 @@ export interface paths {
         get: operations["download_handoff_api_v1_projects__project_id__handoffs__handoff_id__download_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/handoffs/{handoff_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Handoff */
+        post: operations["publish_handoff_api_v1_projects__project_id__handoffs__handoff_id__publish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1932,8 +1966,15 @@ export interface components {
             id: string;
             /** Last Activity At */
             last_activity_at: string;
+            /**
+             * Mcp Auto Apply
+             * @default false
+             */
+            mcp_auto_apply: boolean;
             /** Name */
             name: string;
+            /** Published Handoff Id */
+            published_handoff_id?: string | null;
             /** Repo Path */
             repo_path?: string | null;
             /** Slug */
@@ -3715,6 +3756,37 @@ export interface operations {
             };
         };
     };
+    unpublish_handoff_api_v1_projects__project_id__handoffs_publish_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     validate_handoff_api_v1_projects__project_id__handoffs_validate_post: {
         parameters: {
             query?: never;
@@ -3803,6 +3875,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_handoff_api_v1_projects__project_id__handoffs__handoff_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                handoff_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
                 };
             };
             /** @description Validation Error */

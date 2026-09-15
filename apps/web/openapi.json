@@ -3230,11 +3230,28 @@
             "title": "Last Activity At",
             "type": "string"
           },
+          "mcp_auto_apply": {
+            "default": false,
+            "title": "Mcp Auto Apply",
+            "type": "boolean"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "published_handoff_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Handoff Id"
           },
           "repo_path": {
             "anyOf": [
@@ -6781,6 +6798,48 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/handoffs/publish": {
+      "delete": {
+        "operationId": "unpublish_handoff_api_v1_projects__project_id__handoffs_publish_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unpublish Handoff",
+        "tags": [
+          "handoffs"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/handoffs/validate": {
       "post": {
         "operationId": "validate_handoff_api_v1_projects__project_id__handoffs_validate_post",
@@ -6941,6 +7000,57 @@
           }
         },
         "summary": "Download Handoff",
+        "tags": [
+          "handoffs"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/handoffs/{handoff_id}/publish": {
+      "post": {
+        "operationId": "publish_handoff_api_v1_projects__project_id__handoffs__handoff_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "handoff_id",
+            "required": true,
+            "schema": {
+              "title": "Handoff Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Handoff",
         "tags": [
           "handoffs"
         ]

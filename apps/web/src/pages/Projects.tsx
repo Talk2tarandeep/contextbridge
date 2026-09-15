@@ -1,12 +1,14 @@
 import { FolderKanban, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useCreateProject, useProjects } from '@/api/hooks'
+import { useCreateProject, useHandoffs, useProjects, useQuality } from '@/api/hooks'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
+import { QualityRing } from '@/components/quality/QualityRing'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -113,6 +115,30 @@ function NewProjectDialog() {
   )
 }
 
+/** Health and savings: this project's live quality score, and how much smaller its most recent
+ * handoff was than the full context it was packed from (PLAN §17's dashboard "health and savings
+ * cards"). Its own component so each card's two extra reads run independently and don't block the
+ * project list itself from rendering. */
+function ProjectHealthBadges({ projectId }: { projectId: string }) {
+  const quality = useQuality(projectId)
+  const handoffs = useHandoffs(projectId)
+  const latestHandoff = handoffs.data?.at(-1)
+  const savingsPercent = latestHandoff
+    ? Math.round(
+        (1 - latestHandoff.output_token_estimate.value / latestHandoff.full_context_token_estimate.value) * 100,
+      )
+    : undefined
+
+  return (
+    <div className="flex items-center gap-3">
+      {quality.data ? <QualityRing quality={quality.data} size={40} /> : null}
+      {savingsPercent !== undefined && savingsPercent > 0 ? (
+        <Badge variant="secondary">{savingsPercent}% smaller handoff</Badge>
+      ) : null}
+    </div>
+  )
+}
+
 export default function Projects() {
   const projects = useProjects()
 
@@ -141,10 +167,15 @@ export default function Projects() {
           {projects.data.map((project) => (
             <Link key={project.id} to={`/app/p/${project.id}/overview`}>
               <Card className="h-full transition-colors hover:border-primary/50">
-                <CardHeader>
-                  <CardTitle>{project.name}</CardTitle>
-                  <CardDescription>v{project.head_number} · {project.status}</CardDescription>
+                <CardHeader className="flex-row items-center justify-between space-y-0">
+                  <div>
+                    <CardTitle>{project.name}</CardTitle>
+                    <CardDescription>v{project.head_number} · {project.status}</CardDescription>
+                  </div>
                 </CardHeader>
+                <CardContent>
+                  <ProjectHealthBadges projectId={project.id} />
+                </CardContent>
               </Card>
             </Link>
           ))}

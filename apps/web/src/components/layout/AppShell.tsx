@@ -1,11 +1,15 @@
 import {
+  Activity,
   ArrowLeftRight,
   FileDown,
   FolderKanban,
+  GitBranch,
   History,
   LayoutDashboard,
   LogOut,
+  Radio,
   Settings,
+  ShieldAlert,
   UploadCloud,
 } from 'lucide-react'
 import type { ComponentType } from 'react'
@@ -16,7 +20,10 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-const globalNav = [{ to: '/app/projects', label: 'Projects', icon: FolderKanban }]
+const globalNav = [
+  { to: '/app/projects', label: 'Projects', icon: FolderKanban },
+  { to: '/app/mcp', label: 'MCP', icon: Radio },
+]
 
 function projectNav(projectId: string) {
   const base = `/app/p/${projectId}`
@@ -26,6 +33,9 @@ function projectNav(projectId: string) {
     { to: `${base}/import`, label: 'Import', icon: UploadCloud },
     { to: `${base}/versions`, label: 'Versions', icon: History },
     { to: `${base}/handoffs`, label: 'Handoffs', icon: FileDown },
+    { to: `${base}/conflicts`, label: 'Conflicts', icon: ShieldAlert },
+    { to: `${base}/git`, label: 'Git', icon: GitBranch },
+    { to: `${base}/activity`, label: 'Activity', icon: Activity },
   ]
 }
 

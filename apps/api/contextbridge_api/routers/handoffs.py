@@ -13,6 +13,7 @@ from contextbridge_core.schema.handoff import (
     ValidationResult,
 )
 from contextbridge_core.schema.package import ContextPackage
+from contextbridge_core.schema.project import ProjectSummary
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["handoffs"])
 
@@ -53,6 +54,18 @@ def download_handoff(
     extension = "json" if format == "json" else "md"
     headers = {"Content-Disposition": f'attachment; filename="handoff.{extension}"'}
     return Response(content=content, media_type=media_type, headers=headers)
+
+
+@router.post("/handoffs/{handoff_id}/publish")
+def publish_handoff(
+    project_id: str, handoff_id: str, actor: ActorDep, port: PortDep
+) -> ProjectSummary:
+    return port.publish_handoff(actor, project_id, handoff_id)
+
+
+@router.delete("/handoffs/publish")
+def unpublish_handoff(project_id: str, actor: ActorDep, port: PortDep) -> ProjectSummary:
+    return port.unpublish_handoff(actor, project_id)
 
 
 @router.get("/export")

@@ -245,6 +245,43 @@ def test_4_downloaded_json_is_the_same_validating_package(
     assert md.text == created["content_markdown"]
 
 
+# ------------------------------------------------------------------ Phase 15: Publish for MCP
+
+
+def test_publish_then_unpublish_a_handoff(client: TestClient, bridge: LocalContextBridge) -> None:
+    sign_in(client, bridge)
+    project = _seed_well_formed_project(client)
+    pid = project["id"]
+    created = client.post(
+        f"/api/v1/projects/{pid}/handoffs", json={"target": "generic"}, headers={"Origin": WEB}
+    ).json()
+
+    published = client.post(
+        f"/api/v1/projects/{pid}/handoffs/{created['id']}/publish", headers={"Origin": WEB}
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["published_handoff_id"] == created["id"]
+
+    fetched = client.get(f"/api/v1/projects/{pid}").json()
+    assert fetched["published_handoff_id"] == created["id"]
+
+    unpublished = client.delete(f"/api/v1/projects/{pid}/handoffs/publish", headers={"Origin": WEB})
+    assert unpublished.status_code == 200, unpublished.text
+    assert unpublished.json()["published_handoff_id"] is None
+
+
+def test_publishing_an_unknown_handoff_is_not_found(
+    client: TestClient, bridge: LocalContextBridge
+) -> None:
+    sign_in(client, bridge)
+    project = _seed_well_formed_project(client)
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/handoffs/hof_doesnotexist/publish",
+        headers={"Origin": WEB},
+    )
+    assert response.status_code == 404, response.text
+
+
 # ------------------------------------------------------------------ acceptance (5): warnings gate
 
 

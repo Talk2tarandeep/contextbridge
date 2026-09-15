@@ -329,6 +329,12 @@ class LocalContextBridge:
     def list_handoffs(self, actor: Actor, project_id: str) -> list[HandoffSummary]:
         return self._handoffs.list_handoffs(actor, project_id)
 
+    def publish_handoff(self, actor: Actor, project_id: str, handoff_id: str) -> ProjectSummary:
+        return self._handoffs.publish_handoff(actor, project_id, handoff_id)
+
+    def unpublish_handoff(self, actor: Actor, project_id: str) -> ProjectSummary:
+        return self._handoffs.unpublish_handoff(actor, project_id)
+
     def download_handoff(
         self,
         actor: Actor,

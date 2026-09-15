@@ -35,10 +35,16 @@ class ProjectSummary(CBModel):
     repo_path: RepoPath | None = None
     status: Literal["active", "archived"]
     head_number: int = Field(ge=1)
+    # PLAN §15.4: whether a clean AUTO-class MCP write auto-applies (off by default).
+    mcp_auto_apply: bool = False
+    # PLAN §12.1: the handoff served at the MCP resource `contextbridge://project/handoff/latest`,
+    # or None if the owner has never "Published for MCP".
+    published_handoff_id: ItemId | None = None
     created_at: UTCDateTime
     last_activity_at: UTCDateTime
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         expect_prefix(self.id, "prj", "id")
+        expect_prefix(self.published_handoff_id, "hof", "published_handoff_id")
         return self

@@ -24,6 +24,7 @@ from contextbridge_core.infra.db.repositories import (
     ContextVersionRepository,
     HandoffRepository,
     ImportRepository,
+    ProjectRepository,
 )
 from contextbridge_core.schema.auth import Actor
 from contextbridge_core.schema.canonical import sha256_hex
@@ -43,6 +44,7 @@ from contextbridge_core.schema.package import (
     PackageLive,
 )
 from contextbridge_core.schema.primitives import HandoffTarget, TokenMethod
+from contextbridge_core.schema.project import ProjectSummary
 from contextbridge_core.schema.snapshot import TokenEstimate
 from contextbridge_core.services.auth import AuthService
 from contextbridge_core.services.context import ContextService
@@ -266,6 +268,31 @@ class HandoffService:
         with self._db.transaction() as session:
             rows = HandoffRepository(session).list_all(project_id)
             return [self._to_summary(row) for row in rows]
+
+    def publish_handoff(self, actor: Actor, project_id: str, handoff_id: str) -> ProjectSummary:
+        """PLAN §12.1: "Publish for MCP" marks one handoff as ``projects.published_handoff_id``,
+        which the MCP resource ``contextbridge://project/handoff/latest`` then serves. Owner-only
+        (``Action.ADMIN``), matching the other MCP-exposure policy a project owner controls
+        (``set_mcp_auto_apply``) — publishing decides what an MCP client can read, same class of
+        decision as whether one may write."""
+        self._auth.authorize(actor, project_id, Action.ADMIN)
+        with self._db.transaction() as session:
+            if HandoffRepository(session).get(project_id, handoff_id) is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, "Handoff not found.")
+            project = ProjectRepository(session).get(project_id)
+            if project is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, "Project not found.")
+            project.published_handoff_id = handoff_id
+        return self._context.get_project(actor, project_id)
+
+    def unpublish_handoff(self, actor: Actor, project_id: str) -> ProjectSummary:
+        self._auth.authorize(actor, project_id, Action.ADMIN)
+        with self._db.transaction() as session:
+            project = ProjectRepository(session).get(project_id)
+            if project is None:
+                raise ContextBridgeError(ErrorCode.NOT_FOUND, "Project not found.")
+            project.published_handoff_id = None
+        return self._context.get_project(actor, project_id)
 
     def download_handoff(
         self,

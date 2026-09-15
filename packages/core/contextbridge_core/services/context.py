@@ -205,6 +205,8 @@ class ContextService:
             repo_path=project.repo_path,
             status=project.status,  # type: ignore[arg-type]
             head_number=head_number,
+            mcp_auto_apply=bool(project.settings.get("mcp_auto_apply", False)),
+            published_handoff_id=project.published_handoff_id,
             created_at=project.created_at,
             last_activity_at=project.last_activity_at,
         )

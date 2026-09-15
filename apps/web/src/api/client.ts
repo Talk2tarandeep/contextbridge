@@ -90,4 +90,5 @@ export const api = {
     request<T>(`${path}${query(params)}`),
   post: <T>(path: string, body?: unknown) => request<T>(path, withBody('POST', body)),
   patch: <T>(path: string, body?: unknown) => request<T>(path, withBody('PATCH', body)),
+  delete: <T>(path: string, body?: unknown) => request<T>(path, withBody('DELETE', body)),
 }

@@ -1,9 +1,11 @@
 """``cb mcp install`` (PLAN §16.3): mint a project-scoped MCP token and write the host config.
 
-The full ``cb`` Typer application arrives in Phase 14; this module is the command's real body,
-exercised directly (by tests, and by the Phase 13 manual Claude Code trial) ahead of that CLI shell,
-per PLAN §19 Phase 13's own Build note. It is otherwise a normal, thin adapter: one port call to
-create the token, then file I/O — no business logic of its own.
+``install()`` is the command's real body, built in Phase 13 ahead of the full ``cb`` Typer app
+(PLAN §19 Phase 13's own Build note) and wired into that app's ``mcp install`` subcommand in
+Phase 14 (``commands/mcp.py``). ``main()`` below remains as a standalone entry point
+(``python -m contextbridge_cli.mcp_install``) for scripts written against it before the full CLI
+existed. It is otherwise a normal, thin adapter: one port call to create the token, then file I/O —
+no business logic of its own.
 
 The token is written only to ``~/.contextbridge/credentials.toml`` (mode 0600), never into the
 host's project config file (PLAN §15.4: "Never in the host's MCP config file, because files like a
@@ -18,6 +20,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from contextbridge_cli.binding import PROJECT_TOML, write_project_toml
 from contextbridge_core import credentials
 from contextbridge_core.errors import ContextBridgeError, ErrorCode
 from contextbridge_core.port import ContextBridgePort
@@ -25,8 +28,6 @@ from contextbridge_core.schema.auth import Actor, TokenPermission
 from contextbridge_core.schema.tokens import TokenCreateRequest
 
 MCP_CONFIG_FILENAME = ".mcp.json"
-PROJECT_TOML_DIR = ".contextbridge"
-PROJECT_TOML_FILENAME = "project.toml"
 VERIFIED_CLIENTS = ("claude-code",)
 
 
@@ -73,7 +74,7 @@ def install(
     credentials.write_token(data_dir, project_id, created.token)
 
     mcp_json_path = _write_mcp_json(repo_dir, slug)
-    project_toml_path = _write_project_toml(repo_dir, project_id=project_id, slug=slug)
+    project_toml_path = write_project_toml(repo_dir, project_id=project_id, slug=slug)
     return InstallResult(
         project_id=project_id,
         token_id=created.summary.id,
@@ -99,20 +100,13 @@ def _write_mcp_json(repo_dir: Path, slug: str) -> Path:
     return path
 
 
-def _write_project_toml(repo_dir: Path, *, project_id: str, slug: str) -> Path:
-    directory = repo_dir / PROJECT_TOML_DIR
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / PROJECT_TOML_FILENAME
-    path.write_text(f'project_id = "{project_id}"\nslug = "{slug}"\n', encoding="utf-8")
-    return path
-
-
 def main() -> None:
-    """A standalone entry point for the Phase 13 manual trial and ad-hoc use, ahead of the full
-    ``cb`` Typer app (Phase 14): ``python -m contextbridge_cli.mcp_install --project <slug>``."""
+    """A standalone entry point kept for scripts written before the full ``cb`` Typer app existed:
+    ``python -m contextbridge_cli.mcp_install --project <slug>``. ``cb mcp install`` (Phase 14) is
+    the same ``install()`` call and is the documented path going forward (MCP.md)."""
     import argparse
 
-    from contextbridge_core.local import LocalContextBridge
+    from contextbridge_cli.binding import open_bridge, owner_actor
     from contextbridge_core.settings import CoreSettings
 
     parser = argparse.ArgumentParser(prog="cb mcp install")
@@ -129,25 +123,20 @@ def main() -> None:
     if not args.yes:
         answer = input(
             f"This will create an MCP token scoped to project '{args.project}' and write "
-            f"{repo_dir / MCP_CONFIG_FILENAME} and "
-            f"{repo_dir / PROJECT_TOML_DIR / PROJECT_TOML_FILENAME}. Continue? [y/N] "
+            f"{repo_dir / MCP_CONFIG_FILENAME} and {repo_dir / PROJECT_TOML}. Continue? [y/N] "
         )
         if answer.strip().lower() not in ("y", "yes"):
             print("Aborted.")
             return
 
     settings = CoreSettings()
-    bridge = LocalContextBridge(settings)
-    try:
-        owner = bridge.ensure_local_owner()
-        actor = Actor(kind="user", user_id=owner.id)
+    with open_bridge(settings) as bridge:
+        actor = owner_actor(bridge)
         result = install(
             bridge, actor,
             slug=args.project, repo_dir=repo_dir, data_dir=settings.data_dir,
             client=args.client, permission=args.permission,
         )  # fmt: skip
-    finally:
-        bridge.close()
 
     print(f"Wrote {result.mcp_json_path}")
     print(f"Wrote {result.project_toml_path}")

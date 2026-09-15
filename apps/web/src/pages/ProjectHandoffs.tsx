@@ -5,6 +5,8 @@ import {
   useCreateHandoff,
   useHandoff,
   useHandoffs,
+  usePublishHandoff,
+  useUnpublishHandoff,
   useValidateHandoff,
   type HandoffTarget,
 } from '@/api/hooks'
@@ -13,16 +15,47 @@ import { ErrorState } from '@/components/ErrorState'
 import { HandoffPreview } from '@/components/handoff/HandoffPreview'
 import { HandoffWizard } from '@/components/handoff/HandoffWizard'
 import { LoadingState } from '@/components/LoadingState'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useProjectOutlet } from '@/lib/project-outlet'
 
-function NewHandoff({ projectId, onCreated }: { projectId: string; onCreated: () => void }) {
+function usePublishing(projectId: string, publishedHandoffId: string | null) {
+  const publish = usePublishHandoff(projectId)
+  const unpublish = useUnpublishHandoff(projectId)
+  return {
+    isPublished: (handoffId: string) => publishedHandoffId === handoffId,
+    publishing: publish.isPending || unpublish.isPending,
+    publish: (handoffId: string) => {
+      publish.mutate(handoffId, {
+        onSuccess: () => { toast.success('Published for MCP.') },
+        onError: (error) => { toast.error(error instanceof Error ? error.message : 'Could not publish this handoff.') },
+      })
+    },
+    unpublish: () => {
+      unpublish.mutate(undefined, {
+        onSuccess: () => { toast.success('Unpublished.') },
+        onError: (error) => { toast.error(error instanceof Error ? error.message : 'Could not unpublish.') },
+      })
+    },
+  }
+}
+
+function NewHandoff({
+  projectId,
+  publishedHandoffId,
+  onCreated,
+}: {
+  projectId: string
+  publishedHandoffId: string | null
+  onCreated: () => void
+}) {
   const [target, setTarget] = useState<HandoffTarget>('claude')
   const [budgetTokens, setBudgetTokens] = useState<number | undefined>(undefined)
   const [overrideWarnings, setOverrideWarnings] = useState(false)
   const validate = useValidateHandoff(projectId)
   const create = useCreateHandoff(projectId)
+  const publishing = usePublishing(projectId, publishedHandoffId)
 
   return (
     <HandoffWizard
@@ -74,12 +107,25 @@ function NewHandoff({ projectId, onCreated }: { projectId: string; onCreated: ()
       }}
       downloadJsonUrl={create.data ? downloadHandoffUrl(projectId, create.data.id, 'json') : undefined}
       downloadMarkdownUrl={create.data ? downloadHandoffUrl(projectId, create.data.id, 'markdown') : undefined}
+      isPublished={create.data ? publishing.isPublished(create.data.id) : false}
+      publishing={publishing.publishing}
+      onPublish={create.data ? () => { publishing.publish(create.data.id) } : undefined}
+      onUnpublish={create.data ? publishing.unpublish : undefined}
     />
   )
 }
 
-function HandoffDetailView({ projectId, handoffId }: { projectId: string; handoffId: string }) {
+function HandoffDetailView({
+  projectId,
+  handoffId,
+  publishedHandoffId,
+}: {
+  projectId: string
+  handoffId: string
+  publishedHandoffId: string | null
+}) {
   const handoff = useHandoff(projectId, handoffId)
+  const publishing = usePublishing(projectId, publishedHandoffId)
 
   if (handoff.isPending) return <LoadingState rows={3} />
   if (handoff.isError) return <ErrorState error={handoff.error} title="Couldn't load the handoff" />
@@ -93,6 +139,10 @@ function HandoffDetailView({ projectId, handoffId }: { projectId: string; handof
       }}
       downloadJsonUrl={downloadHandoffUrl(projectId, handoffId, 'json')}
       downloadMarkdownUrl={downloadHandoffUrl(projectId, handoffId, 'markdown')}
+      isPublished={publishing.isPublished(handoffId)}
+      publishing={publishing.publishing}
+      onPublish={() => { publishing.publish(handoffId) }}
+      onUnpublish={publishing.unpublish}
     />
   )
 }
@@ -113,9 +163,13 @@ export default function ProjectHandoffs() {
             Back
           </Button>
         </div>
-        <NewHandoff projectId={project.id} onCreated={() => {
-          // stay on the wizard so the result stays visible; user can go Back to see it in the list
-        }} />
+        <NewHandoff
+          projectId={project.id}
+          publishedHandoffId={project.published_handoff_id ?? null}
+          onCreated={() => {
+            // stay on the wizard so the result stays visible; user can go Back to see it in the list
+          }}
+        />
       </div>
     )
   }
@@ -129,7 +183,11 @@ export default function ProjectHandoffs() {
             Back
           </Button>
         </div>
-        <HandoffDetailView projectId={project.id} handoffId={view.id} />
+        <HandoffDetailView
+          projectId={project.id}
+          handoffId={view.id}
+          publishedHandoffId={project.published_handoff_id ?? null}
+        />
       </div>
     )
   }
@@ -154,7 +212,12 @@ export default function ProjectHandoffs() {
         >
           <CardContent className="flex items-center justify-between py-3">
             <div className="space-y-0.5">
-              <p className="text-sm font-medium capitalize">{item.target}</p>
+              <p className="flex items-center gap-2 text-sm font-medium capitalize">
+                {item.target}
+                {project.published_handoff_id === item.id ? (
+                  <Badge className="bg-emerald-600 text-white">published for MCP</Badge>
+                ) : null}
+              </p>
               <p className="text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString()}</p>
             </div>
             <p className="text-xs text-muted-foreground">{item.output_token_estimate.value} tokens</p>

@@ -1,4 +1,4 @@
-import { Copy, Download } from 'lucide-react'
+import { Copy, Download, Radio } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import type { HandoffDetail } from '@/api/hooks'
 import { Badge } from '@/components/ui/badge'
@@ -9,11 +9,21 @@ export function HandoffPreview({
   onCopy,
   downloadJsonUrl,
   downloadMarkdownUrl,
+  isPublished,
+  onPublish,
+  onUnpublish,
+  publishing,
 }: {
   handoff: HandoffDetail
   onCopy: () => void
   downloadJsonUrl?: string
   downloadMarkdownUrl?: string
+  /** Whether this is the project's currently published-for-MCP handoff. Omit both this and
+   * `onPublish` to hide the publish control entirely (e.g. a viewer with no ADMIN permission). */
+  isPublished?: boolean
+  onPublish?: () => void
+  onUnpublish?: () => void
+  publishing?: boolean
 }) {
   return (
     <div className="space-y-4">
@@ -23,6 +33,7 @@ export function HandoffPreview({
         </Badge>
         <Badge variant="outline">{handoff.output_token_estimate.value} tokens</Badge>
         {handoff.warnings_overridden ? <Badge variant="destructive">warnings overridden</Badge> : null}
+        {isPublished ? <Badge className="bg-emerald-600 text-white">published for MCP</Badge> : null}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={onCopy}>
@@ -40,6 +51,16 @@ export function HandoffPreview({
             <a href={downloadMarkdownUrl} download>
               <Download /> Markdown
             </a>
+          </Button>
+        ) : null}
+        {onPublish && !isPublished ? (
+          <Button size="sm" variant="outline" disabled={publishing} onClick={onPublish}>
+            <Radio /> {publishing ? 'Publishing…' : 'Publish for MCP'}
+          </Button>
+        ) : null}
+        {onUnpublish && isPublished ? (
+          <Button size="sm" variant="outline" disabled={publishing} onClick={onUnpublish}>
+            <Radio /> {publishing ? 'Unpublishing…' : 'Unpublish'}
           </Button>
         ) : null}
       </div>
